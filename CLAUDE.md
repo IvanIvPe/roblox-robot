@@ -20,6 +20,8 @@ here (not only in the local memory) and commit.
 ## Working style
 
 - The owner trusts you to pick design details. Decide, build in phases, and say what you chose.
+- Don't test on a phone or in the phone simulator (owner, 2026-12-25): the owner wants to build now. This goes before the
+  phone checks in the skill.
 - Keep working until the 5-hour usage limit is really hit (100%); no early pause.
 - Before each new phase (and before making new tools): say which Opus thinking level you recommend for it and why, then
   ask if you may start and wait for the answer. The owner changes the level first.
@@ -48,8 +50,8 @@ here (not only in the local memory) and commit.
 - Every plate that moves is its own piece with its own joint, planned from the first phase. Code moves the joints in order.
 - One big robot may have a few hundred parts. That is too many for something each player carries (about 45 there).
 - Phases: 1. body and look, with screenshots from several sides (recommended level: high). 2. joints and the arm's
-  transformation. 3. shooting, effects, sound. Phase 1 is done (2026-12-24), phase 2 too
-  (2026-12-25).
+  transformation. 3. shooting, effects, sound. All three are done (2026-12-25);
+  the owner still has to listen to the sounds. There is no phase 4 yet.
 
 ## Tools and safety
 

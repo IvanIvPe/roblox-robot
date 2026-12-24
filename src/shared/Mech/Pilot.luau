@@ -1,6 +1,8 @@
 --!strict
--- What the mech is doing: where it walks to and how far its cannon is open. It stops before the cannon opens, and closes
--- the cannon before it walks. Server and clients run the same numbers; Motion.luau turns them into a pose.
+-- What the mech is doing: where it walks to, how far its cannon is open and what it aims at. It stops before the cannon
+-- opens, and closes the cannon before it walks. Server and clients run the same numbers; Motion.luau turns them into a pose.
+
+local Shot = require(script.Parent.Shot)
 
 local Pilot = {}
 Pilot.__index = Pilot
@@ -10,6 +12,9 @@ local ACCELERATION = 5
 local TURN = math.rad(38)
 local TURN_ACCELERATION = math.rad(90)
 local NEAR = 0.4
+-- With the cannon out it turns on the spot, slower, until it points at the target this well.
+local AIM_TURN = math.rad(30)
+local AIMED = math.rad(1)
 
 -- The whole opening of the cannon in seconds; closing runs the same way back, faster.
 Pilot.OPEN = 3.2
@@ -22,6 +27,8 @@ type Data = {
 	turn: number,
 	-- Seconds into the opening of the cannon, 0 to OPEN.
 	open: number,
+	-- Seconds it has been pointing at its target.
+	aimed: number,
 }
 export type Pilot = typeof(setmetatable({} :: Data, Pilot))
 
@@ -45,6 +52,7 @@ function Pilot.new(start: CFrame, open: number?): Pilot
 			speed = 0,
 			turn = 0,
 			open = open or 0,
+			aimed = 0,
 		} :: Data,
 		Pilot
 	)
@@ -58,19 +66,33 @@ function Pilot.velocity(self: Pilot): Vector3
 	return self:root().LookVector * self.speed
 end
 
-function Pilot.step(self: Pilot, dt: number, goal: CFrame, cannon: boolean)
+function Pilot.step(self: Pilot, dt: number, goal: CFrame, cannon: boolean, target: Vector3?)
 	local offset = (goal.Position - self.position) * Vector3.new(1, 0, 1)
 	local distance = offset.Magnitude
-	local off = difference(self.yaw, yawOf(if distance > NEAR then offset else goal.LookVector))
 	local stay = cannon or self.open > 0
 
-	self.turn = approach(self.turn, if stay then 0 else math.clamp(off * 2.2, -TURN, TURN), TURN_ACCELERATION * dt)
+	local turn = 0
+	local aimed = false
+	if cannon and target and self.open >= Pilot.OPEN then
+		-- The cannon is on the right of the body, so the body looks past the target on the left.
+		local way = (target - self.position) * Vector3.new(1, 0, 1)
+		local beside = math.asin(math.clamp(Shot.MUZZLE.X / math.max(way.Magnitude, 1), 0, 0.9))
+		local off = difference(self.yaw, yawOf(way) + beside)
+		turn = math.clamp(off * 3, -AIM_TURN, AIM_TURN)
+		aimed = math.abs(off) < AIMED
+	elseif not stay then
+		local off = difference(self.yaw, yawOf(if distance > NEAR then offset else goal.LookVector))
+		turn = math.clamp(off * 2.2, -TURN, TURN)
+	end
+	self.aimed = if aimed then self.aimed + dt else 0
+	self.turn = approach(self.turn, turn, TURN_ACCELERATION * dt)
 	self.yaw += self.turn * dt
 
 	local speed = 0
 	if not stay and distance > NEAR then
 		-- Slower while it still looks elsewhere, and early enough to stop at the goal.
-		speed = math.min(SPEED * math.max(0, math.cos(off)) ^ 3, math.sqrt(2 * ACCELERATION * 0.6 * distance))
+		local ahead = math.max(0, math.cos(difference(self.yaw, yawOf(offset))))
+		speed = math.min(SPEED * ahead ^ 3, math.sqrt(2 * ACCELERATION * 0.6 * distance))
 	end
 	self.speed = approach(self.speed, speed, ACCELERATION * dt)
 	local place = self.position + self:root().LookVector * (self.speed * dt)

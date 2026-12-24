@@ -9,11 +9,19 @@ local Shape = require(script.Parent.Shape)
 
 local Meshes = {}
 
+-- Snow in the shade is blue, not grey.
+local SNOW_TOP, SNOW_SIDE, SNOW_UNDER =
+	Color3.fromRGB(250, 253, 255), Color3.fromRGB(214, 230, 247), Color3.fromRGB(163, 198, 234)
+
 -- Light painted into the armour in three steps, like a cartoon, on top of the real light.
 local function shade(color: Color3, normal: Vector3): Color3
+	if color == Palette.snow then
+		return if normal.Y > 0.45 then SNOW_TOP elseif normal.Y > -0.35 then SNOW_SIDE else SNOW_UNDER
+	end
 	local k = if normal.Y > 0.3 then 1.14 elseif normal.Y > -0.18 then 0.98 else 0.66
 	return Color3.new(math.min(color.R * k, 1), math.min(color.G * k, 1), math.min(color.B * k, 1))
 end
+
 -- Pushes every corner out along the faces that meet there, so that the line is about equally wide everywhere.
 local function grown(solid: Shape.Solid): { Vector3 }
 	local normals: { { Vector3 } } = {}

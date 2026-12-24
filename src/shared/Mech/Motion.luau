@@ -4,6 +4,7 @@
 -- legs bend to reach it. Pure numbers: `step` returns where the hips are and how far each joint is turned.
 
 local Rig = require(script.Parent.Rig)
+local Shot = require(script.Parent.Shot)
 
 local Motion = {}
 Motion.__index = Motion
@@ -15,6 +16,9 @@ export type Input = {
 	turn: number,
 	-- Seconds into the opening of the cannon.
 	open: number,
+	-- What the open cannon points at, and how full it is, 0 to 1.
+	target: Vector3?,
+	charge: number,
 }
 export type Pose = { hips: CFrame, joints: { [string]: CFrame } }
 
@@ -42,12 +46,18 @@ type Data = {
 	spin: number,
 	-- Set for one step when a foot comes down.
 	landed: string?,
+	-- How hard, 0 to 1.
+	weight: number,
 	dip: Spring,
 	sway: Spring,
 	surge: Spring,
 	lean: Spring,
 	twist: Spring,
 	moving: Spring,
+	-- The barrel up and to the left, and how far the shot throws everything back.
+	pitch: Spring,
+	side: Spring,
+	recoil: Spring,
 }
 export type Motion = typeof(setmetatable({} :: Data, Motion))
 
@@ -142,6 +152,10 @@ function Motion.new(rig: Rig.Rig, root: CFrame): Motion
 			locked = false,
 			spin = 0,
 			landed = nil :: string?,
+			weight = 0,
+			pitch = spring(0),
+			side = spring(0),
+			recoil = spring(0),
 			dip = spring(0),
 			sway = spring(0),
 			surge = spring(0),
@@ -226,6 +240,7 @@ local function stepFeet(self: Motion, dt: number, input: Input)
 				foot.now = target
 				self.wait = DOWN
 				self.landed = side
+				self.weight = math.clamp(span / 5, 0.35, 1)
 				self.dip.speed -= 5.5 * math.clamp(span / 5, 0.35, 1)
 				self.lean.speed -= 0.35 * math.clamp(span / 5, 0.3, 1)
 			else
@@ -283,6 +298,14 @@ local function leg(self: Motion, side: string, hips: CFrame, joints: { [string]:
 	end
 end
 
+-- The shot: throws the arm, the trunk and the hips back. The feet stay.
+function Motion.kick(self: Motion)
+	self.recoil.speed += 19
+	self.surge.speed += 15
+	self.lean.speed += 2.4
+	self.dip.speed -= 7
+end
+
 function Motion.step(self: Motion, dt: number, input: Input): Pose
 	self.time += dt
 	local time = self.time
@@ -308,6 +331,11 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 
 	stepFeet(self, dt, input)
 
+	-- Charging: the whole mech crouches and trembles. Firing: `recoil` jumps to about 1 and swings out.
+	local charge = input.charge
+	local tremble = charge * charge
+	local recoil = pull(self.recoil, 0, 1.6, 0.5, dt)
+
 	local root = input.root
 	local right, left = root:ToObjectSpace(self.feet.R.now), root:ToObjectSpace(self.feet.L.now)
 	local walking =
@@ -323,13 +351,14 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 	local surge = pull(self.surge, ((right.Z + left.Z) / 2) * 0.4 + 0.5 * aiming, 1.3, 0.9, dt)
 	local dip = pull(self.dip, 0, 2.1, 0.42, dt)
 	local stride = pull(self.twist, math.clamp((left.Z - right.Z) / 6, -1, 1) * (1 - aiming), 2.2, 1, dt)
-	local lean = pull(self.lean, -0.075 * walking - 0.09 * aiming, 1.8, 0.4, dt)
+	local lean = pull(self.lean, -0.075 * walking - 0.09 * aiming - 0.05 * charge, 1.8, 0.4, dt)
 
 	-- Hips: low enough for both feet to reach the ground.
 	local height = HIPS
 		- 1.15
 		- 0.35 * walking
 		- 0.75 * aiming
+		- 0.35 * charge
 		+ 0.1 * breath * (1 - 0.7 * math.max(walking, aiming))
 		+ dip
 	local place = root * CFrame.new(sway, 0, surge)
@@ -352,7 +381,7 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 	joints.Waist = angles(lean * 0.35, -stride * 0.13 - 0.08 * aiming - 0.05 * windup, -tilt)
 	joints.Chest = angles(
 		lean * 0.6 + 0.022 * breath * calm - 0.05 * windup,
-		-stride * 0.13 - 0.1 * aiming - 0.08 * windup,
+		-stride * 0.13 - 0.1 * aiming - 0.08 * windup - 0.13 * recoil,
 		-tilt * 0.6
 	)
 	local waist = hips * rest.Waist * joints.Waist
@@ -384,11 +413,24 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 
 	-- Right arm: back for a moment, then up until the barrel looks straight ahead.
 	local heavy = angles(-stride * 0.2 + 0.015 * breath - 0.34 * windup, 0, 0.03 * walking + 0.012 * breath)
-	joints.UpperArmR = heavy:Lerp(rest.UpperArmR.Rotation:Inverse() * angles(rad(33), 0, rad(24)), aiming)
+	joints.UpperArmR =
+		heavy:Lerp(rest.UpperArmR.Rotation:Inverse() * angles(rad(33) - 0.2 * recoil, 0, rad(24)), aiming)
 	local elbow = chest * rest.UpperArmR * joints.UpperArmR * rest.ForearmR
-	-- Never quite still: the barrel follows the breath and searches a little to the sides.
-	local ahead = (root.Rotation * angles(rad(2) + lean * 0.25 + 0.009 * breath, 0.03 * math.noise(time * 0.3, 7.1), 0)).LookVector
-	local barrel = CFrame.fromMatrix(Vector3.zero, root.RightVector, -ahead, root.RightVector:Cross(-ahead))
+	-- The barrel points where the shot has to leave. Never quite still: it follows the breath, searches a little to the
+	-- sides and trembles while it charges.
+	local up, aside = rad(2), 0
+	if input.target and aiming > 0.95 then
+		local way = root:VectorToObjectSpace(Shot.direction(root * Shot.MUZZLE, input.target))
+		up = math.clamp(math.asin(way.Y), -0.25, 0.6)
+		aside = math.clamp(math.atan2(-way.X, -way.Z), -0.25, 0.25)
+	end
+	local pitch = pull(self.pitch, up, 1.4, 1, dt)
+	local toSide = pull(self.side, aside, 1.4, 1, dt)
+	local yaw = toSide + 0.03 * math.noise(time * 0.3, 7.1) * (1 - charge) + 0.02 * tremble * math.noise(time * 17, 2.3)
+	local lift = pitch + lean * 0.25 + 0.009 * breath + 0.1 * recoil + 0.02 * tremble * math.noise(time * 17, 5.9)
+	local ahead = (root.Rotation * angles(0, yaw, 0) * angles(lift, 0, 0)).LookVector
+	local across = ahead:Cross(Vector3.yAxis).Unit
+	local barrel = CFrame.fromMatrix(Vector3.zero, across, -ahead, across:Cross(-ahead))
 	local relaxed = angles(0.06 * walking + 0.2 * windup + 0.02 * breath, 0, 0)
 	joints.ForearmR = relaxed:Lerp(towards(elbow, barrel), aiming)
 
@@ -406,7 +448,11 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 		for k = 1, 3 do
 			local pop = part(0.95 + 0.1 * (3 - k) + 0.04 * row, 0.3, outBack)
 			local lock = part(2.1 + 0.07 * k + 0.03 * row, 0.36, outBack)
-			local out = 0.95 * pop - lock * (if k == 1 then 0.75 elseif k == 2 then 0.55 else 0.3)
+			local rattle = 0.1 * tremble * math.sin(time * 55 + row * 2 + k)
+			local out = 0.95 * pop
+				+ 0.45 * recoil
+				+ rattle
+				- lock * (if k == 1 then 0.75 elseif k == 2 then 0.55 else 0.3)
 			local slide = if k == 1 then 0.5 * lock elseif k == 2 then 0.25 * lock else -0.55 * lock
 			local open = 0.1 * pop * (1 - math.min(lock, 1))
 				+ lock * (if k == 3 then 0.36 elseif k == 2 then 0.1 else 0)
@@ -417,7 +463,8 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 
 	-- The drill spins, stops and splits; the barrel comes out of the middle.
 	local turns = angles(0, -4 * math.pi * part(0.1, 1.15), 0)
-	local split = part(1.22, 0.5, outBack)
+	-- The quarters gather around the mouth while it charges, and the shot throws them open.
+	local split = part(1.22, 0.5, outBack) - 0.22 * charge + 0.3 * recoil
 	for quarter = 1, 4 do
 		local side = Vector3.new(math.sqrt(0.5), 0, -math.sqrt(0.5))
 		local hinge = (-Vector3.yAxis):Cross(side).Unit
@@ -425,19 +472,20 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 			* CFrame.new(side * (2.35 * split) + Vector3.yAxis * (0.15 * split))
 			* CFrame.fromAxisAngle(hinge, rad(33) * split)
 	end
-	joints.Barrel1 = CFrame.new(0, -6.2 * part(1.5, 0.55, outBack), 0)
-	joints.Barrel2 = CFrame.new(0, -5 * part(1.85, 0.5, outBack), 0)
+	joints.Barrel1 = CFrame.new(0, -6.2 * part(1.5, 0.55, outBack) + 2.2 * recoil, 0)
+	joints.Barrel2 = CFrame.new(0, -5 * part(1.85, 0.5, outBack) + 2.4 * recoil, 0)
 	for flap = 1, 4 do
-		joints["Flap" .. flap] = angles(rad(52) * part(2.25 + 0.05 * flap, 0.3, outBack), 0, 0)
+		joints["Flap" .. flap] =
+			angles(rad(52) * part(2.25 + 0.05 * flap, 0.3, outBack) - 0.35 * charge + 0.45 * recoil, 0, 0)
 	end
 
 	-- The snow blower behind it runs up.
-	self.spin += dt * (1.1 + 24 * part(1, 1.6))
-	joints.Intake = CFrame.new(0, 0.55 * part(2, 0.45, outBack), 0)
+	self.spin += dt * (1.1 + 24 * part(1, 1.6) + 26 * charge)
+	joints.Intake = CFrame.new(0, 0.55 * part(2, 0.45, outBack) + 0.5 * recoil, 0)
 	joints.Impeller = angles(0, self.spin, 0)
 
 	-- Blades on the back: always a little alive, spread wide when the cannon locks.
-	local spread = part(2.05, 0.55, outBack)
+	local spread = part(2.05, 0.55, outBack) + 0.35 * recoil
 	for i, by in { 9, 1, -11 } do
 		local flutter = 0.018 * math.sin(time * 1.65 + i * 0.8) - dip * 0.05
 		joints[`Blade{i}R`] = angles(0, -0.12 * spread, rad(by) * spread + flutter)

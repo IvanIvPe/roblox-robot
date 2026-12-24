@@ -88,6 +88,11 @@ function Mech.build(ground: CFrame): Built
 		bodies[piece.name], centers[piece.name] = body, parts[1].center
 	end
 
+	-- Tells the clients about a shot before it is fired; see Puppet.
+	local shot = Instance.new("RemoteEvent")
+	shot.Name = "Shot"
+	shot.Parent = model
+
 	return { model = model, pieces = #rig.pieces, parts = count, triangles = triangles }
 end
 

@@ -54,7 +54,7 @@ function Preview.strip(
 			pilot:step(dt, goal, cannon)
 			pose = motion:step(
 				dt,
-				{ root = pilot:root(), velocity = pilot:velocity(), turn = pilot.turn, open = pilot.open }
+				{ root = pilot:root(), velocity = pilot:velocity(), turn = pilot.turn, open = pilot.open, charge = 0 }
 			)
 			time += dt
 		until time >= moment
