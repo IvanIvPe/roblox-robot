@@ -9,6 +9,7 @@ here (not only in the local memory) and commit.
 ## Git
 
 - Remote: `https://github.com/IvanIvPe/roblox-robot.git`. Run `git pull` before starting work.
+- The repo is public by the owner's choice (2026-12-24): never commit keys, passwords or personal data.
 - After each finished and checked task: commit and push right away, one task per push.
 - Work on a feature branch. Merge or push to `main` only when the owner says so.
 - Every clone signs with the owner's private Gmail address, the one in `git log` (never the work address): set
