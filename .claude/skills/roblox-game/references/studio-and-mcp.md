@@ -56,6 +56,8 @@
   `"$ignoreUnknownInstances": true`.
 - After `rojo serve` restarts, or after a change of `default.project.json` (restart serve then), the plugin stays disconnected
   until somebody presses Connect.
+- The wrong game appears in the place → the plugin keeps the port of the last project → disconnect, type the port of this project, and
+  check the project name in the plugin before Accept.
 - **Before Accept, read the whole change list.** Deletions you did not expect mean the wrong place or a wrong mapping.
 - After every sync that matters, check in Edit that one changed line has arrived. Many "it doesn't work" reports are old
   code.

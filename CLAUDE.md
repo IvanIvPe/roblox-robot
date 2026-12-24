@@ -39,19 +39,24 @@ here (not only in the local memory) and commit.
   dark cartoon outlines, glowing cyan strips, and a right arm that lifts, opens plate by plate, extends a barrel and
   becomes a giant cannon.
 - Our own design, never a copy of the robot in the video.
-- PROPOSED, not yet confirmed by the owner: a snow digger robot, dark blue and orange armour, ice blue lights, the right arm
+- Confirmed by the owner (2026-12-24): a snow digger robot, dark blue and orange armour, ice blue lights, the right arm
   opens into a giant drill or snow cannon; perhaps later in Snow Dig's Big Dig event.
+- Its own marks, keep them: a snowflake reactor in the chest, a drill for a hand, a snow plough blade on the left shoulder,
+  snowcat tracks on the calves, a miner's lamp on the forehead.
+- Made by code, without uploads. Where everything is: `GUIDE.md`. Read it before searching the code, and update it in the
+  same commit.
 - Every plate that moves is its own piece with its own joint, planned from the first phase. Code moves the joints in order.
 - One big robot may have a few hundred parts. That is too many for something each player carries (about 45 there).
 - Phases: 1. body and look, with screenshots from several sides (recommended level: high). 2. joints and the arm's
-  transformation. 3. shooting, effects, sound. Phase 1 has not started.
+  transformation. 3. shooting, effects, sound. Phase 1 is done (2026-12-24).
 
 ## Tools and safety
 
 - Tools are in `%LOCALAPPDATA%\RobloxTools` (Rojo 7.8.1, StyLua 2.7.0, Selene 0.33.0). Before each commit with code:
   `stylua` and `selene`, both clean. Blender was not found on this computer (2026-12-24).
 - Build in a separate test place, never in the live Snow Dig place (136048703444926). Check the place id before every
-  change in Studio. The test place does not exist yet; write its id here.
+  change in Studio. So far an unsaved baseplate is enough: the robot is
+  built by code. When a test place is saved, write its id here.
 - If Rojo is used: port 34873, because Snow Dig uses the default one.
 - Uploading a mesh, picture or animation creates an asset that our tools can't delete: ask the owner by name each time.
 - Suspect any Store model or plugin: scripts named "Debounce" or "MeshHandler", or a hidden `Runtime`, are malware.

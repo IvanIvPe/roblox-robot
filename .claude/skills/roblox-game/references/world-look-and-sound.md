@@ -49,6 +49,17 @@ candidates side by side, **labelled**, in the light of the game.
   keep each at 0.1-0.3 and let Neon do the glowing. To be sure of the cause: switch all lights off in Play and compare two screenshots.
 - Mornings and warm light sell a world. Dark is for a moment, not for the whole game.
 
+## Own meshes from code, without uploading (December 2026)
+
+- `AssetService:CreateEditableMesh()` takes corners, triangles, normals and colours per face. Then `CreateDataModelContentAsync` makes it
+  fixed content that is light on memory, and `CreateMeshPartAsync` a MeshPart. Built on the server it arrives on the client. It is not saved with the
+  place: build it again at each start. A published game needs "Allow Mesh / Image APIs" switched on (not tried by us yet).
+- Hard-edged look: one normal for all three corners of a triangle, colours painted per face in three steps (top, side, underside).
+- Cartoon outline: the same solid grown by 0.1 studs along its corner normals, triangles reversed, near black, no shadow. Works on every
+  piece by itself, unlike `Highlight`, which has a limit and draws one line around the whole model.
+- Big plates raised to one point look like pebbles. Raise them to a crease (two points) and they look like armour.
+- Check by code that every solid is closed (each edge used once in each direction) and has a positive volume; a wrong one shows holes.
+
 ## Effects and animation
 
 - A satisfying action has three parts: a short wind-up, the hit (sound, particles, a small shake, a number), the recovery. A digging or hitting
