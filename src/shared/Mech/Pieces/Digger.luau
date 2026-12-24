@@ -185,6 +185,66 @@ return function(rig: Rig.Rig)
 		end
 	end
 
+	-- The barrel: three pieces that hide inside each other and slide out of the tube.
+	rig:add("Barrel1", "ForearmR", AXIS, function(shape)
+		shape:lathe(CFrame.identity, P(1.22, -1.2, 1.5, -1.2, 1.5, -9, 1.38, -9.2, 1.22, -9.2), 12, {
+			color = Palette.iron,
+			hollow = true,
+			bands = { [3] = Palette.steel, [4] = Palette.steel },
+		})
+		for i = 0, 3 do
+			shape:lathe(CFrame.new(0, -4.4 - i * 1.25, 0), P(1.3, -0.17, 1.53, -0.17, 1.53, 0.17, 1.3, 0.17), 12, {
+				glow = true,
+				hollow = true,
+			})
+		end
+	end)
+	rig:add("Barrel2", "Barrel1", CFrame.identity, function(shape)
+		shape:lathe(
+			CFrame.identity,
+			P(0.85, -2, 1.17, -2, 1.17, -9.3, 0.85, -9.3),
+			12,
+			{ color = Palette.deep, hollow = true }
+		)
+		for i = 0, 2 do
+			shape:lathe(CFrame.new(0, -5.6 - i * 1.3, 0), P(1, -0.24, 1.2, -0.24, 1.2, 0.24, 1, 0.24), 12, {
+				glow = true,
+				hollow = true,
+			})
+		end
+	end)
+	rig:add("Muzzle", "Barrel2", CFrame.new(0, -9.3, 0), function(shape)
+		shape:lathe(CFrame.identity, P(0.8, 0.5, 1.2, 0.5, 1.48, 0.2, 1.48, -0.75, 1.3, -1, 0.8, -1), 8, {
+			color = Palette.steel,
+			hollow = true,
+			bands = { [3] = Palette.iron, [4] = Palette.snow, [6] = Palette.deep },
+		})
+		-- Light deep inside the mouth.
+		shape:lathe(CFrame.identity, P(0.8, -0.1, 0.8, 0.1), 8, { glow = true })
+	end)
+	-- Four flaps that fold out into a star around the mouth.
+	for flap = 1, 4 do
+		local around = angles(0, rad(-90 * (flap - 1)), 0)
+		rig:add("Flap" .. flap, "Muzzle", around * CFrame.new(0, 0.3, -1.2), function(shape)
+			shape:plate(
+				CFrame.new(0, -0.6, -0.12),
+				P(-0.5, 0.6, 0.5, 0.6, 0.62, -0.5, 0.3, -1.1, -0.3, -1.1, -0.62, -0.5),
+				0.26,
+				{
+					color = Palette.orange,
+					bevel = 0.08,
+					line = 0.07,
+				}
+			)
+			shape:plate(
+				CFrame.new(0, -0.7, -0.28),
+				P(-0.12, 0.35, 0.12, 0.35, 0.12, -0.5, -0.12, -0.5),
+				0.1,
+				{ glow = true }
+			)
+		end)
+	end
+
 	for quarter = 1, 4 do
 		local around = angles(0, rad(-90 * (quarter - 1)), 0)
 		rig:add("Drill" .. quarter, "ForearmR", AXIS * CFrame.new(0, FRONT - 0.4, 0) * around, drillQuarter)

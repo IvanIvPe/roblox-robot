@@ -38,4 +38,19 @@ function Rig.pair(self: Rig, name: string, parent: string, joint: CFrame, draw: 
 	left.shape = right.shape:mirrored()
 end
 
+-- Where every piece stands when the hips are at `hips` and the joints are turned by `transforms`.
+function Rig.solve(self: Rig, hips: CFrame, transforms: { [string]: CFrame }): { [string]: CFrame }
+	local frames = {}
+	for _, piece in self.pieces do
+		if piece.parent then
+			local frame = frames[piece.parent] * piece.joint
+			local transform = transforms[piece.name]
+			frames[piece.name] = if transform then frame * transform else frame
+		else
+			frames[piece.name] = hips
+		end
+	end
+	return frames
+end
+
 return Rig

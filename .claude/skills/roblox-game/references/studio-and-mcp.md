@@ -58,6 +58,10 @@
   until somebody presses Connect.
 - The wrong game appears in the place → the plugin keeps the port of the last project → disconnect, type the port of this project, and
   check the project name in the plugin before Accept.
+- A new folder in `default.project.json` doesn't arrive → Rojo reads the map only at the start → restart `rojo serve`, then connect
+  again in the plugin.
+- A film from a playtest → `execute_luau` sets the camera type back when it ends → move the camera in
+  `RunService:BindToRenderStep` with the last priority, and record with `video_capture`.
 - **Before Accept, read the whole change list.** Deletions you did not expect mean the wrong place or a wrong mapping.
 - After every sync that matters, check in Edit that one changed line has arrived. Many "it doesn't work" reports are old
   code.

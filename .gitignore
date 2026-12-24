@@ -16,3 +16,6 @@ Desktop.ini
 
 # Local MCP settings
 .mcp.json
+
+# Films and screenshots, too big for git
+captures/

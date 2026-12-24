@@ -62,6 +62,15 @@ candidates side by side, **labelled**, in the light of the game.
 
 ## Effects and animation
 
+### A big creature or machine moved by code (December 2026)
+
+- One Motor6D per moving plate, `Transform` set in `RunService.PreSimulation` on each client; the server sends only the goal and
+  the state in attributes. 67 joints cost 0.025 ms per frame in Studio.
+- Weight comes from the feet: a standing foot never moves, the leg is solved to reach it, the hips drop a little at each landing.
+- One time line in seconds for a transformation, each part with its own start, length and an ease that overshoots a bit. Run it
+  backwards to close. Start the next part before the last one ends.
+- Look at it as a row of frozen copies in Edit, one for each moment, then measure: slide of standing feet, reach, fastest joint.
+
 - A satisfying action has three parts: a short wind-up, the hit (sound, particles, a small shake, a number), the recovery. A digging or hitting
   loop without them feels dead even with good numbers.
 - Rare things get their own moment: more time, more light, seen by everybody near. Ordinary ones stay short, or they get in the way.

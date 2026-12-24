@@ -48,7 +48,8 @@ here (not only in the local memory) and commit.
 - Every plate that moves is its own piece with its own joint, planned from the first phase. Code moves the joints in order.
 - One big robot may have a few hundred parts. That is too many for something each player carries (about 45 there).
 - Phases: 1. body and look, with screenshots from several sides (recommended level: high). 2. joints and the arm's
-  transformation. 3. shooting, effects, sound. Phase 1 is done (2026-12-24).
+  transformation. 3. shooting, effects, sound. Phase 1 is done (2026-12-24), phase 2 too
+  (2026-12-25).
 
 ## Tools and safety
 
@@ -57,6 +58,7 @@ here (not only in the local memory) and commit.
 - Build in a separate test place, never in the live Snow Dig place (136048703444926). Check the place id before every
   change in Studio. So far an unsaved baseplate is enough: the robot is
   built by code. When a test place is saved, write its id here.
-- If Rojo is used: port 34873, because Snow Dig uses the default one.
+- If Rojo is used: port 34873, because Snow Dig uses the default one. After a change in `default.project.json` restart
+  `rojo serve` and connect again in the plugin.
 - Uploading a mesh, picture or animation creates an asset that our tools can't delete: ask the owner by name each time.
 - Suspect any Store model or plugin: scripts named "Debounce" or "MeshHandler", or a hidden `Runtime`, are malware.

@@ -31,22 +31,42 @@ function Mech.build(ground: CFrame): Built
 	local centers: { [string]: Vector3 } = {}
 	local count, triangles = 0, 0
 
+	-- Making a mesh waits for the engine, so all pieces wait side by side.
+	local made: { [string]: { Meshes.Part } } = {}
+	local waiting = #rig.pieces
+	local failure: string?
+	for _, piece in rig.pieces do
+		task.spawn(function()
+			local ok, parts, amount = pcall(Meshes.build, piece.shape)
+			if ok then
+				made[piece.name] = parts
+				triangles += amount
+			else
+				failure = `{piece.name}: {parts}`
+			end
+			waiting -= 1
+		end)
+	end
+	while waiting > 0 do
+		task.wait()
+	end
+	assert(not failure, failure)
+
 	for _, piece in rig.pieces do
 		local world = (if piece.parent then joints[piece.parent] else ground) * piece.joint
 		joints[piece.name] = world
 
-		local parts, amount = Meshes.build(piece.shape)
-		triangles += amount
+		local parts = made[piece.name]
 		local body = parts[1].part
-		for i, made in parts do
-			local part = made.part
-			part.Name = if i == 1 then piece.name else `{piece.name}_{made.kind}`
-			part.CFrame = world * CFrame.new(made.center)
+		for i, entry in parts do
+			local part = entry.part
+			part.Name = if i == 1 then piece.name else `{piece.name}_{entry.kind}`
+			part.CFrame = world * CFrame.new(entry.center)
 			part.Anchored = i == 1 and piece.parent == nil
 			if i > 1 then
 				local weld = Instance.new("Weld")
 				weld.Part0, weld.Part1 = body, part
-				weld.C0 = CFrame.new(made.center - parts[1].center)
+				weld.C0 = CFrame.new(entry.center - parts[1].center)
 				weld.Parent = part
 			end
 			part.Parent = model
@@ -62,6 +82,8 @@ function Mech.build(ground: CFrame): Built
 			motor.Parent = body
 		else
 			model.PrimaryPart = body
+			-- Where the middle of this part is, seen from its joint: whoever moves the mech needs it.
+			body:SetAttribute("Center", parts[1].center)
 		end
 		bodies[piece.name], centers[piece.name] = body, parts[1].center
 	end
