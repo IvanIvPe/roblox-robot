@@ -70,6 +70,11 @@ buyFunction.OnServerInvoke = function(player: Player, kind: unknown, index: unkn
 end
 ```
 
+**A vehicle that the server moves, smooth for its driver:** the driver sends wishes (own time, direction, aim) and runs the same movement
+code ahead. The server answers with the position and the time of the wish it belongs to. You see: the vehicle is pulled back all the time →
+the client compared the old position of the server with its own newest one → keep the last 2 s of the own way, compare with the place at
+that time, and move only by the difference. Measured in the robot project with 220 ms ping: 0.15 studs off. Test it with the network simulator.
+
 ## Thinking like a cheater
 
 - Ask for every new remote: *what is the worst call somebody can make, 100 times a second?*

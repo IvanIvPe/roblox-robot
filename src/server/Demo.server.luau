@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Cockpit = require(script.Parent.Cockpit)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Commands = require(Shared.Demo.Commands)
 local Mech = require(Shared.Mech)
@@ -20,9 +21,12 @@ local IN_FRONT = 60
 local KEEP_AWAY = 26
 local FIELD = 180
 local COOLDOWN = 0.25
-local PUBLISH = 0.5
+local PUBLISH, PUBLISH_DRIVEN = 0.5, 0.1
+-- A driver can't leave this circle around home. When nothing is heard for SILENCE seconds, the mech stops.
+local DRIVE_FIELD = 220
+local SILENCE = 1
 -- Seconds the barrel gets to settle on the target.
-local SETTLE = 0.5
+local SETTLE, SETTLE_DRIVEN = 0.5, 0.15
 -- Patrol: a square around home, one shot at each corner.
 local SIDE = 34
 -- Snowmen: where, seen from home; how near a step crushes them; when they are back.
@@ -56,6 +60,10 @@ end
 local remote = Instance.new("RemoteEvent")
 remote.Name = "MechCommand"
 remote.Parent = ReplicatedStorage
+-- What the driver holds: their time, where to walk, what to aim at. Many times a second, so a lost one does not matter.
+local helmRemote = Instance.new("UnreliableRemoteEvent")
+helmRemote.Name = "MechHelm"
+helmRemote.Parent = ReplicatedStorage
 
 local home = findHome()
 local templates = Templates.build()
@@ -86,16 +94,27 @@ type Fired = { at: number, target: Vector3, flight: number }
 
 local goal, cannon, patrol = home, false, false
 local target: Vector3?
+-- Shoot at the target as soon as the cannon points there.
+local firing = false
 local shot: Fired?
 local readyAt = 0
 -- Something asked for while the cannon is charging; done right after the shot.
 local later: (() -> ())?
+
+local field: Pilot.Field = { center = home.Position, radius = DRIVE_FIELD }
+model:SetAttribute("FieldCenter", field.center)
+model:SetAttribute("FieldRadius", field.radius)
+-- `lag` is how long the wishes of the driver travel.
+local helm = { move = Vector3.zero, heard = 0, lag = 0 }
+local cockpit: Cockpit.Cockpit
 
 local function publish()
 	model:SetAttribute("Goal", goal)
 	model:SetAttribute("Cannon", cannon)
 	model:SetAttribute("Patrol", patrol)
 	model:SetAttribute("Target", if shot and shot.at > workspace:GetServerTimeNow() then shot.target else target)
+	model:SetAttribute("Move", if cockpit.driver then helm.move else nil)
+	model:SetAttribute("Stamp", if cockpit.driver then workspace:GetServerTimeNow() - helm.lag else nil)
 	model:SetAttribute("Open", pilot.open)
 	model:SetAttribute("Root", pilot:root())
 end
@@ -108,14 +127,15 @@ local function takeAway(snowman: Model)
 end
 
 local function closeCannon()
-	cannon, target = false, nil
+	cannon, target, firing = false, nil, false
 	goal = pilot:root()
 end
 
-local function shootAt(wish: unknown)
+-- The point on the ground that the cannon can reach, or nil when the wish is nonsense.
+local function targetFor(wish: unknown): Vector3?
 	local point = Shot.reach(pilot.position, wish)
 	if not point then
-		return
+		return nil
 	end
 	local ignore: { Instance } = { snowmenFolder }
 	for _, player in Players:GetPlayers() do
@@ -123,7 +143,15 @@ local function shootAt(wish: unknown)
 			table.insert(ignore, player.Character)
 		end
 	end
-	target = Vector3.new(point.X, groundUnder(point, ignore), point.Z)
+	return Vector3.new(point.X, groundUnder(point, ignore), point.Z)
+end
+
+local function shootAt(wish: unknown)
+	local point = targetFor(wish)
+	if not point then
+		return
+	end
+	target, firing = point, true
 	if not cannon then
 		cannon = true
 		goal = pilot:root()
@@ -166,7 +194,7 @@ local function doPatrol(now: number)
 			publish()
 		end
 	elseif phase == "shoot" then
-		if not target and not shot and now > readyAt + 0.6 then
+		if not firing and not shot and now > readyAt + 0.6 then
 			phase = "close"
 			closeCannon()
 			publish()
@@ -223,6 +251,56 @@ function actions.Patrol()
 	end
 end
 
+function actions.Leave()
+	cockpit:leave()
+end
+
+local function isCharging(): boolean
+	return shot ~= nil and shot.at > workspace:GetServerTimeNow()
+end
+
+cockpit = Cockpit.new(model, home, function()
+	return pilot:rest()
+end, function()
+	-- Takes over as it is, also with the cannon out.
+	patrol, target, firing, later = false, nil, false, nil
+	helm.move, helm.heard, helm.lag = Vector3.zero, os.clock(), 0
+	publish()
+end, function()
+	goal, firing = pilot:rest(), false
+	local function close()
+		cannon, target = false, nil
+		publish()
+	end
+	if isCharging() then
+		later = close
+		publish()
+	else
+		close()
+	end
+end)
+
+local function isNumber(value: unknown): boolean
+	return type(value) == "number" and math.abs(value) < math.huge
+end
+
+helmRemote.OnServerEvent:Connect(function(player, sent, move, aim)
+	local clock = os.clock()
+	if player ~= cockpit.driver or clock - helm.heard < 1 / 90 then
+		return
+	end
+	-- "Not a number" fails the comparison of the length.
+	if not isNumber(sent) or typeof(move) ~= "Vector3" or not (move.Magnitude <= 1.01) then
+		return
+	end
+	helm.heard = clock
+	helm.move = move * FLAT
+	helm.lag += (math.clamp(workspace:GetServerTimeNow() - sent, 0, 1) - helm.lag) * 0.2
+	if cannon then
+		target = targetFor(aim) or target
+	end
+end)
+
 local lastCommand: { [Player]: number } = {}
 Players.PlayerRemoving:Connect(function(player)
 	lastCommand[player] = nil
@@ -235,12 +313,19 @@ remote.OnServerEvent:Connect(function(player, name, wish)
 	end
 	for _, command in Commands do
 		if command.name == name then
+			local driver = cockpit.driver
+			if driver and driver ~= player or command.seat == (if driver then "outside" else "inside") then
+				return
+			end
 			lastCommand[player] = clock
 			local function act()
-				actions[name](player, wish)
-				publish()
+				-- It may have waited for the shot, and the driver is gone.
+				if cockpit.driver == driver then
+					actions[name](player, wish)
+					publish()
+				end
 			end
-			if shot and shot.at > workspace:GetServerTimeNow() then
+			if isCharging() then
 				later = act
 			else
 				act()
@@ -251,7 +336,9 @@ end)
 
 local function doShot(now: number)
 	if not shot then
-		if target and now >= readyAt and pilot.aimed > SETTLE then
+		local settle = if cockpit.driver then SETTLE_DRIVEN else SETTLE
+		if firing and target and now >= readyAt and pilot.aimed > settle then
+			firing = false
 			local at = now + Shot.CHARGE + 0.1
 			local flight = Shot.flight(pilot:root(), target)
 			shot = { at = at, target = target, flight = flight }
@@ -261,7 +348,7 @@ local function doShot(now: number)
 		return
 	end
 	if now >= shot.at then
-		if target == shot.target then
+		if target == shot.target and not cockpit.driver then
 			target = nil
 			publish()
 		end
@@ -281,7 +368,14 @@ local sincePublish = 0
 RunService.Heartbeat:Connect(function(dt)
 	local now = workspace:GetServerTimeNow()
 	local aim = if shot and shot.at > now then shot.target else target
-	pilot:step(math.min(dt, 0.2), goal, cannon, aim)
+	if cockpit.driver then
+		if os.clock() - helm.heard > SILENCE then
+			helm.move = Vector3.zero
+		end
+		pilot:drive(math.min(dt, 0.2), helm.move, cannon, aim, field)
+	else
+		pilot:step(math.min(dt, 0.2), goal, cannon, aim)
+	end
 	doShot(now)
 	if patrol then
 		doPatrol(now)
@@ -293,8 +387,9 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 
 	sincePublish += dt
-	if sincePublish > PUBLISH then
+	if sincePublish > (if cockpit.driver then PUBLISH_DRIVEN else PUBLISH) then
 		sincePublish = 0
+		cockpit:move(pilot:root())
 		publish()
 	end
 end)

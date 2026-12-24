@@ -7,7 +7,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
-local Commands = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Demo"):WaitForChild("Commands"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Commands = require(Shared:WaitForChild("Demo"):WaitForChild("Commands"))
+local Helm = require(Shared:WaitForChild("Mech"):WaitForChild("Helm"))
 local remote = ReplicatedStorage:WaitForChild("MechCommand") :: RemoteEvent
 
 local NAVY, ICE, SNOW = Color3.fromRGB(20, 28, 58), Color3.fromRGB(70, 205, 245), Color3.fromRGB(235, 245, 255)
@@ -31,6 +33,9 @@ local context = Instance.new("InputContext")
 context.Name = "MechDemo"
 
 local buttons: { [string]: TextButton } = {}
+local actions: { [string]: InputAction } = {}
+-- Bindings that only the driver has, with their actions.
+local inside: { [InputBinding]: InputAction } = {}
 
 local function bind(action: InputAction, key: Enum.KeyCode)
 	local binding = Instance.new("InputBinding")
@@ -47,6 +52,9 @@ end
 -- What the player points at: with a mouse the place under it, otherwise (or when it is on our buttons) the middle of the
 -- screen. Only a wish: the server decides where the cannon can shoot.
 local function aimPoint(): Vector3
+	if Helm.model and Helm.aim then
+		return Helm.aim
+	end
 	local camera = workspace.CurrentCamera
 	local point = camera.ViewportSize / 2
 	if UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
@@ -91,19 +99,25 @@ for i, command in Commands do
 	local press = Instance.new("InputBinding")
 	press.UIButton = button
 	press.Parent = action
+	if command.inside then
+		local binding = Instance.new("InputBinding")
+		binding.KeyCode = command.inside
+		inside[binding] = action
+	end
 	action.Pressed:Connect(function()
 		remote:FireServer(command.name, if command.name == "Fire" then aimPoint() else nil)
 	end)
 	action.Parent = context
+	actions[command.name] = action
 end
 
 local model: Instance?
 
 -- One column on the right edge; with touch two columns at the top, or they would lie on the jump button of a small phone.
-local function arrange(touch: boolean)
+local function arrange(touch: boolean, count: number)
 	local columns = if touch then 2 else 1
 	local width = if touch then 132 else 176
-	local rows = math.ceil(#Commands / columns)
+	local rows = math.ceil(count / columns)
 	grid.FillDirectionMaxCells = columns
 	grid.CellSize = UDim2.fromOffset(width, HEIGHT)
 	list.Size = UDim2.fromOffset(columns * (width + GAP) - GAP, rows * (HEIGHT + GAP) - GAP)
@@ -113,15 +127,29 @@ end
 
 local function refresh()
 	local input = UserInputService.PreferredInput
-	arrange(input == Enum.PreferredInput.Touch)
+	local driver = model and model:GetAttribute("Driver")
+	local mine = driver == Players.LocalPlayer.UserId
+	local count = 0
 	for _, command in Commands do
 		local on = command.on and model and model:GetAttribute(command.name) == true
 		local text = if on then command.on :: string else command.text
 		if input == Enum.PreferredInput.KeyboardAndMouse then
-			text ..= `  [{UserInputService:GetStringForKeyCode(command.key)}]`
+			local key = if mine and command.inside == Enum.KeyCode.MouseLeftButton
+				then "Click"
+				else UserInputService:GetStringForKeyCode(command.key)
+			text ..= `  [{key}]`
 		end
 		buttons[command.name].Text = text
+		-- While somebody else drives there is nothing to press.
+		local usable = if mine then command.seat ~= "outside" else not driver and command.seat ~= "inside"
+		buttons[command.name].Visible = usable
+		actions[command.name].Enabled = usable
+		count += if usable then 1 else 0
 	end
+	for binding, action in inside do
+		binding.Parent = if mine then action else nil
+	end
+	arrange(input == Enum.PreferredInput.Touch, math.max(count, 1))
 	-- Nothing to press until the mech is built.
 	gui.Enabled = model ~= nil
 end

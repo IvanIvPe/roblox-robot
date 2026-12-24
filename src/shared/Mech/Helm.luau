@@ -1,0 +1,17 @@
+--!strict
+-- The mech that the player of this client drives. The client script Drive writes the wishes, Puppet moves the mech by them
+-- at once (without waiting for the server) and writes back where it is.
+
+local Helm = {
+	model = nil :: Model?,
+	-- Where to walk: flat, in the world, up to 1 long.
+	move = Vector3.zero,
+	-- What the crosshair points at.
+	aim = nil :: Vector3?,
+
+	root = CFrame.identity,
+	-- The open cannon points at the crosshair and may fire.
+	ready = false,
+}
+
+return Helm

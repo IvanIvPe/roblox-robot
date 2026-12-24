@@ -39,6 +39,10 @@ type Data = {
 	feet: { [string]: Foot },
 	last: string,
 	wait: number,
+	-- 0 walking, 1 running, and the times of the step it is taking.
+	pace: number,
+	air: number,
+	down: number,
 	time: number,
 	-- Seconds into the opening of the cannon.
 	cannon: number,
@@ -69,9 +73,10 @@ local THIGH, SHIN = 6.5, 6.5
 local HIP_DROP = 0.8
 local REACH = THIGH + SHIN - 0.12
 
--- Steps: time in the air, time with both feet down, height.
+-- Steps: time in the air, time with both feet down, height. Above WALK studs per second the steps get quicker, not longer.
 local AIR, DOWN, LIFT = 0.62, 0.16, 2.1
-local STANCE = AIR + 2 * DOWN
+local QUICK_AIR, QUICK_DOWN = 0.44, 0.07
+local WALK, RUN = 6.4, 11
 
 local function smooth(t: number): number
 	return t * t * t * (t * (t * 6 - 15) + 10)
@@ -147,6 +152,9 @@ function Motion.new(rig: Rig.Rig, root: CFrame): Motion
 			feet = feet,
 			last = "L",
 			wait = 0,
+			pace = 0,
+			air = AIR,
+			down = DOWN,
 			time = 0,
 			cannon = 0,
 			locked = false,
@@ -209,6 +217,9 @@ local function stepFeet(self: Motion, dt: number, input: Input)
 				foot.swing = 0
 				foot.from = foot.planted
 				self.last = best
+				self.pace = math.clamp((input.velocity.Magnitude - WALK) / (RUN - WALK), 0, 1)
+				self.air = AIR + (QUICK_AIR - AIR) * self.pace
+				self.down = DOWN + (QUICK_DOWN - DOWN) * self.pace
 			end
 		end
 	end
@@ -216,9 +227,9 @@ local function stepFeet(self: Motion, dt: number, input: Input)
 	for side, foot in self.feet do
 		local swing = foot.swing
 		if swing then
-			swing = math.min(swing + dt / AIR, 1)
+			swing = math.min(swing + dt / self.air, 1)
 			-- Put it down ahead, so that the body passes over it while it stands.
-			local ahead = (1 - swing) * AIR + STANCE / 2
+			local ahead = (1 - swing) * self.air + (self.air + 2 * self.down) / 2
 			local future = CFrame.new(input.root.Position + input.velocity * ahead)
 				* input.root.Rotation
 				* angles(0, input.turn * ahead, 0)
@@ -238,7 +249,7 @@ local function stepFeet(self: Motion, dt: number, input: Input)
 				foot.swing = nil
 				foot.planted = target
 				foot.now = target
-				self.wait = DOWN
+				self.wait = self.down
 				self.landed = side
 				self.weight = math.clamp(span / 5, 0.35, 1)
 				self.dip.speed -= 5.5 * math.clamp(span / 5, 0.35, 1)
@@ -351,7 +362,7 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 	local surge = pull(self.surge, ((right.Z + left.Z) / 2) * 0.4 + 0.5 * aiming, 1.3, 0.9, dt)
 	local dip = pull(self.dip, 0, 2.1, 0.42, dt)
 	local stride = pull(self.twist, math.clamp((left.Z - right.Z) / 6, -1, 1) * (1 - aiming), 2.2, 1, dt)
-	local lean = pull(self.lean, -0.075 * walking - 0.09 * aiming - 0.05 * charge, 1.8, 0.4, dt)
+	local lean = pull(self.lean, -0.075 * walking * (1 + self.pace) - 0.09 * aiming - 0.05 * charge, 1.8, 0.4, dt)
 
 	-- Hips: low enough for both feet to reach the ground.
 	local height = HIPS
@@ -368,7 +379,7 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 			- foot.now.Position
 		local away = Vector3.new(offset.X, 0, offset.Z).Magnitude
 		local highest = foot.now.Position.Y + math.sqrt(math.max(REACH ^ 2 - away ^ 2, 16)) + HIP_DROP - root.Y
-		height = math.min(height, highest - 0.05)
+		height = math.min(height, highest - 0.12)
 	end
 	local tilt = (onRight - 0.5) * 0.07 * walking
 	local hips = place * CFrame.new(0, height, 0) * angles(lean * 0.35, stride * 0.14 - 0.16 * aiming, tilt)

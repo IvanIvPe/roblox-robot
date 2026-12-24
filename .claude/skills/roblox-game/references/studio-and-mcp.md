@@ -45,7 +45,12 @@
   animation and right before the click: another size of the window moves everything.
 - **Try pictures without uploading them** (an upload can't be deleted): put the pixels, zstd and base64, in `StringValue`s of a local copy,
   unpack them with `EncodingService`, fill an `EditableImage` and use `ImageContent = Content.fromObject(image)`.
-- A `ProximityPrompt` reacts to the key only when its object is in view of the camera. Turn the camera first.
+- A `ProximityPrompt` reacts to the key only when its object is in view of the camera. Turn the camera first. Its picture is missing in
+  `screen_capture` and `video_capture` though the player sees it → look for `PlayerGui.ProximityPrompts` instead.
+- Mouse input does not turn the camera while the mouse is locked (its delta is 0) → `Fire` the `CameraRotationAction` under
+  `StarterPlayer.PlayerModule.InputContexts` with a `Vector2`, from Client.
+- The view swings wildly in a test or a film → the owner moved the real mouse over Studio → for the film set `Scale = 0` on the
+  `MouseBinding` of that action, from Client.
 - Several real clients need `StudioTestService:ExecuteMultiplayerTestAsync(n, args)`, started from Edit with `task.spawn`.
 
 ## Rojo

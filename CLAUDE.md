@@ -50,8 +50,8 @@ here (not only in the local memory) and commit.
 - Every plate that moves is its own piece with its own joint, planned from the first phase. Code moves the joints in order.
 - One big robot may have a few hundred parts. That is too many for something each player carries (about 45 there).
 - Phases: 1. body and look, with screenshots from several sides (recommended level: high). 2. joints and the arm's
-  transformation. 3. shooting, effects, sound. All three are done (2026-12-25);
-  the owner still has to listen to the sounds. There is no phase 4 yet.
+  transformation. 3. shooting, effects, sound. 4. a player gets in and drives it (level: high).
+  All four are done (2026-12-25); the owner still has to listen to the sounds and drive it. There is no phase 5 yet.
 
 ## Tools and safety
 

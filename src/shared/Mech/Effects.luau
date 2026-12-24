@@ -227,7 +227,8 @@ local function placeBall(self: Effects, position: Vector3, radius: number)
 	self.ball.CFrame, self.ballLine.CFrame = frame, frame
 end
 
-function Effects.step(self: Effects, side: string, strength: number)
+-- `felt` is how much of the shaking the camera gets, 0 to 1.
+function Effects.step(self: Effects, side: string, strength: number, felt: number)
 	local foot = self.feet[side]
 	local ground = foot.Position - Vector3.yAxis * (foot.Size.Y / 2 - 0.3)
 	for i = 1, 7 do
@@ -240,7 +241,7 @@ function Effects.step(self: Effects, side: string, strength: number)
 			0.45 + 0.25 * math.random()
 		)
 	end
-	Shake.hit(ground, 0.38 * strength, 130)
+	Shake.hit(ground, 0.38 * strength * felt, 130)
 	Sounds.play(self.voices["Step" .. side], strength)
 end
 
