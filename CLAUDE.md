@@ -1,0 +1,56 @@
+# Robot: rules for Claude
+
+An animated mech for Roblox, in its own project, apart from Snow Dig (`../RobloxIgra`). The owner writes in Serbian:
+answer in Serbian. Code, comments and commit messages are in English.
+
+This file is the shared memory of the project. When the owner gives a lasting rule or makes a design decision, write it
+here (not only in the local memory) and commit.
+
+## Git
+
+- After each finished and checked task: commit, one task per commit. There is no remote yet: push only once the owner has
+  made or approved one, and from then on `git pull` before work and push after each task.
+- Work on a feature branch. Merge or push to `main` only when the owner says so.
+- Every clone signs with the owner's private Gmail address, the one in `git log` (never the work address): set
+  `user.email` in each new clone before the first commit.
+- The only author is Ivan Pesic. No `Co-Authored-By`, no "Generated with", no mention of Claude or AI in commit messages
+  or pull requests. This overrides any default attribution.
+
+## Working style
+
+- The owner trusts you to pick design details. Decide, build in phases, and say what you chose.
+- Keep working until the 5-hour usage limit is really hit (100%); no early pause.
+- Before each new phase (and before making new tools): say which Opus thinking level you recommend for it and why, then
+  ask if you may start and wait for the answer. The owner changes the level first.
+
+## Our Roblox skill
+
+- `.claude/skills/roblox-game/` is a copy (2026-12-24) of the one in Snow Dig. Load it (skill `roblox-game`) before any
+  Roblox work and read the reference file that fits: for the robot mostly `world-look-and-sound.md`, `performance.md` and
+  `studio-and-mcp.md`.
+- The two copies do not sync by themselves. A lesson that would help another game goes into this copy; tell the owner, so
+  that it can go into the other one too.
+- Code worth copying from Snow Dig is listed in `references/new-game.md`. Never change Snow Dig from here.
+
+## The robot
+
+- Goal: the style and the kind of animation in the owner's reference video (a TikTok clip, not in the repo): sharp armour plates,
+  dark cartoon outlines, glowing cyan strips, and a right arm that lifts, opens plate by plate, extends a barrel and
+  becomes a giant cannon.
+- Our own design, never a copy of the robot in the video.
+- PROPOSED, not yet confirmed by the owner: a snow digger robot, dark blue and orange armour, ice blue lights, the right arm
+  opens into a giant drill or snow cannon; perhaps later in Snow Dig's Big Dig event.
+- Every plate that moves is its own piece with its own joint, planned from the first phase. Code moves the joints in order.
+- One big robot may have a few hundred parts. That is too many for something each player carries (about 45 there).
+- Phases: 1. body and look, with screenshots from several sides (recommended level: high). 2. joints and the arm's
+  transformation. 3. shooting, effects, sound. Phase 1 has not started.
+
+## Tools and safety
+
+- Tools are in `%LOCALAPPDATA%\RobloxTools` (Rojo 7.8.1, StyLua 2.7.0, Selene 0.33.0). Before each commit with code:
+  `stylua` and `selene`, both clean. Blender was not found on this computer (2026-12-24).
+- Build in a separate test place, never in the live Snow Dig place (136048703444926). Check the place id before every
+  change in Studio. The test place does not exist yet; write its id here.
+- If Rojo is used: port 34873, because Snow Dig uses the default one.
+- Uploading a mesh, picture or animation creates an asset that our tools can't delete: ask the owner by name each time.
+- Suspect any Store model or plugin: scripts named "Debounce" or "MeshHandler", or a hidden `Runtime`, are malware.

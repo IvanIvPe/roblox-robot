@@ -1,0 +1,71 @@
+# World, look and sound
+
+## Map
+
+- Decide first what the player does every minute, then leave that ground empty: decorations never stand on the field, the road, pads,
+  eggs or in front of a sign. Give the generator a function `isBlocked(x, z)`.
+- From the spawn the player sees the first thing to do and, behind it, the next bigger wish (the locked gate, the statue of the best
+  tool).
+- One landmark for each area, one colour for each area, and the same picture on its sign.
+- A map from code with a **fixed seed** is the same every time, can be tested and lives in git. Hand-made pieces live in the place; write down
+  where each came from.
+- Text and arrows on signs: check them from where the player walks. We had them pointing the wrong way once.
+- Floating signs disappear at a distance and in locked zones.
+
+## Flickering surfaces (z-fighting)
+
+Two faces in the same plane fight for the pixel. Sink or raise one by 0.01-0.05 studs; more for things seen from far away. Typical places:
+trim on walls, snow on roofs, labels on boards, a path on the ground, straps on a backpack. `shared/Seams.luau` in Snow Dig finds and repairs them
+in models built by code. Run it in the builder, not by hand.
+
+## Models from the Store or from other AI tools
+
+1. Insert into a separate place or folder, never straight into the live map.
+2. List every descendant that is a script, remote, GUI, `require` of a number, or has a strange name. "No scripts" in the description means nothing: four
+   of the packs we checked had a hidden `Runtime` script. Names like "Debounce" and "MeshHandler" are known malware.
+3. Copy only the `MeshPart`s with their textures into a new, empty model. Throw the rest away.
+4. Anchor, switch off collision and queries, set the size, put the pivot at the bottom centre.
+5. Write the source, id, author and changes in a sources file.
+
+A model described by a text prompt to another AI needs the target size, the part budget, the style and "parts only, no scripts". Compare all
+candidates side by side, **labelled**, in the light of the game.
+
+## Style
+
+- One style. Realistic textures beside smooth plastic look like a mistake. Smooth plastic with good colours beats average textures.
+- A shape must be recognised from 30 studs at phone size: one big silhouette, one accent colour, big eyes.
+- Each step up (tool, pet) must be **visible** from afar: bigger, new colour, a moving part, a light. Not only a number.
+- Models built from parts in code: at most ~45 parts for one that many players carry.
+- A model built in code and moved before it is in the world: only the root moves and the rest stays at the origin, because a
+  `WeldConstraint` works only inside the world. Join the parts with `Weld` and a `C0`: they jump to their places when it is parented.
+- An area marker on uneven ground (dig, build, attack range) is a ring of short thin parts, each laid on the ground by its own ray, not
+  a flat see-through disc: a disc sinks into hills, cuts through houses and, once upgrades make it wide, whitens half the screen.
+  Show it only where the action works, and try it with the strongest tool too.
+- A big glass ball of SmoothPlastic can hardly be seen; `Material.Glass` at transparency 0.35 looks like glass. But whatever is see-through
+  (particles, a part with any transparency) disappears behind it: use solid parts inside and let them grow and shrink instead of fading. A
+  `ViewportFrame` draws it plain, so give the picture SmoothPlastic at 0.7.
+- Neon glows in the colour it has; use a darker one than you think. Lights cost more than glowing parts.
+- White things without shadows, everything pale in one place → `PointLight`s near each other **add up**, and pets carry theirs along. In daylight
+  keep each at 0.1-0.3 and let Neon do the glowing. To be sure of the cause: switch all lights off in Play and compare two screenshots.
+- Mornings and warm light sell a world. Dark is for a moment, not for the whole game.
+
+## Effects and animation
+
+- A satisfying action has three parts: a short wind-up, the hit (sound, particles, a small shake, a number), the recovery. A digging or hitting
+  loop without them feels dead even with good numbers.
+- Rare things get their own moment: more time, more light, seen by everybody near. Ordinary ones stay short, or they get in the way.
+- Repeated 1,000 times, an effect of half a second is too long. Let the player skip it.
+- The client plays all of it. The server says what happened and when.
+- A tool in the hand: check the grip from the front, the back and on a small character. Some of ours were upside down, and only the owner noticed.
+- **Joints change on February 18, 2027:** R15 characters get `AnimationConstraint` joints instead of `Motor6D`, and writing `C0`/`C1` fails. Move joints through
+  `joint.Transform` in `RunService.PreSimulation`, or use `IKControl`.
+- `Animator` is created on the server under the `Humanoid`. Animations must belong to the owner of the game.
+
+## Sound
+
+- New sound on the Audio API (`AudioPlayer`, `AudioEmitter`, `Wire`), names and volumes in one list. `Sound` still works; don't rewrite what runs.
+- Use Roblox's own sounds or its licensed libraries. That licence is for Roblox: another song for a video on YouTube.
+- A sound that repeats gets a random pitch of ±5-10%, or it becomes unbearable.
+- Sounds of other players are quieter and only near. Music lower than the actions.
+- Music and effects each have their own switch, saved.
+- You can't judge a sound by its title. The owner listens before it stays.
