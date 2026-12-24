@@ -8,8 +8,8 @@ here (not only in the local memory) and commit.
 
 ## Git
 
-- After each finished and checked task: commit, one task per commit. There is no remote yet: push only once the owner has
-  made or approved one, and from then on `git pull` before work and push after each task.
+- Remote: `https://github.com/IvanIvPe/roblox-robot.git`. Run `git pull` before starting work.
+- After each finished and checked task: commit and push right away, one task per push.
 - Work on a feature branch. Merge or push to `main` only when the owner says so.
 - Every clone signs with the owner's private Gmail address, the one in `git log` (never the work address): set
   `user.email` in each new clone before the first commit.
