@@ -26,6 +26,12 @@ local DRIVE_ACCELERATION = 16
 local DRIVE_TURN, DRIVE_AIM_TURN = math.rad(75), math.rad(55)
 local DRIVE_TURN_ACCELERATION = math.rad(220)
 local DRIVE_AIMED = math.rad(5)
+-- Behind the shield it looks at the target too; into a punch it turns fast.
+local GUARD_SPEED = 5
+local GUARD_TURN, PUNCH_TURN = math.rad(110), math.rad(190)
+local TURN_ACCELERATION_FIGHT = math.rad(700)
+-- What a hit adds to the speed is gone at this rate.
+local PUSH_DRAG = 17
 
 local FLAT = Vector3.new(1, 0, 1)
 -- A client remembers this many seconds of its own way.
@@ -43,6 +49,9 @@ type Data = {
 	speed: number,
 	flow: Vector3,
 	turn: number,
+	-- Thrown by a hit or by its own punch; while `stun` runs it does not obey.
+	push: Vector3,
+	stun: number,
 	-- Seconds into the opening of the cannon, 0 to OPEN.
 	open: number,
 	-- Seconds it has been pointing at its target.
@@ -51,6 +60,8 @@ type Data = {
 }
 -- The circle a driver can't leave.
 export type Field = { center: Vector3, radius: number }
+-- What the driver holds. `move` is where to go, flat and up to 1 long.
+export type Order = { move: Vector3, cannon: boolean, target: Vector3?, guard: boolean, punch: boolean }
 export type Pilot = typeof(setmetatable({} :: Data, Pilot))
 
 local function yawOf(direction: Vector3): number
@@ -78,6 +89,8 @@ function Pilot.new(start: CFrame, open: number?): Pilot
 			speed = 0,
 			flow = Vector3.zero,
 			turn = 0,
+			push = Vector3.zero,
+			stun = 0,
 			open = open or 0,
 			aimed = 0,
 			trail = {},
@@ -91,7 +104,29 @@ function Pilot.root(self: Pilot): CFrame
 end
 
 function Pilot.velocity(self: Pilot): Vector3
-	return self.flow
+	return self.flow + self.push
+end
+
+function Pilot.shove(self: Pilot, speed: Vector3, stun: number)
+	self.push += speed * FLAT
+	self.stun = math.max(self.stun, stun)
+end
+
+local function fade(self: Pilot, dt: number)
+	self.stun = math.max(self.stun - dt, 0)
+	self.push = nudge(self.push, Vector3.zero, PUSH_DRAG * dt)
+end
+
+-- Not into another mech: it slides along it instead.
+function Pilot.apart(self: Pilot, other: Vector3, distance: number)
+	local offset = (self.position - other) * FLAT
+	if offset.Magnitude >= distance then
+		return
+	end
+	local out = if offset.Magnitude > 0.01 then offset.Unit else -self:root().LookVector
+	self.position = Vector3.new(other.X, self.position.Y, other.Z) + out * distance
+	self.flow -= out * math.min(self.flow:Dot(out), 0)
+	self.push -= out * math.min(self.push:Dot(out), 0)
 end
 
 -- Where it comes to stand when nobody drives it any more.
@@ -110,13 +145,16 @@ local function offTarget(self: Pilot, target: Vector3): number
 end
 
 function Pilot.step(self: Pilot, dt: number, goal: CFrame, cannon: boolean, target: Vector3?)
+	fade(self, dt)
 	local offset = (goal.Position - self.position) * FLAT
 	local distance = offset.Magnitude
 	local stay = cannon or self.open > 0
 
 	local turn = 0
 	local aimed = false
-	if cannon and target and self.open >= Pilot.OPEN then
+	if self.stun > 0 then
+		stay = true
+	elseif cannon and target and self.open >= Pilot.OPEN then
 		local off = offTarget(self, target)
 		turn = math.clamp(off * 3, -AIM_TURN, AIM_TURN)
 		aimed = math.abs(off) < AIMED
@@ -138,7 +176,7 @@ function Pilot.step(self: Pilot, dt: number, goal: CFrame, cannon: boolean, targ
 	local rate = if self.speed > SPEED then DRIVE_ACCELERATION else ACCELERATION
 	self.speed = approach(self.speed, speed, rate * dt)
 	self.flow = nudge(self.flow, self:root().LookVector * self.speed, DRIVE_ACCELERATION * dt)
-	local place = self.position + self.flow * dt
+	local place = self.position + self:velocity() * dt
 	self.position = Vector3.new(place.X, goal.Position.Y, place.Z)
 
 	if not cannon then
@@ -148,21 +186,31 @@ function Pilot.step(self: Pilot, dt: number, goal: CFrame, cannon: boolean, targ
 	end
 end
 
--- The same with a driver: `move` is where the driver wants to go, flat and up to 1 long.
-function Pilot.drive(self: Pilot, dt: number, move: Vector3, cannon: boolean, target: Vector3?, field: Field)
-	local wish = move * FLAT
+-- The same with a driver, a player or the computer.
+function Pilot.drive(self: Pilot, dt: number, order: Order, field: Field)
+	fade(self, dt)
+	local cannon, target = order.cannon, order.target
+	local wish = if self.stun > 0 then Vector3.zero else order.move * FLAT
 	if wish.Magnitude > 1 then
 		wish = wish.Unit
 	end
 
 	local turn, flow = 0, Vector3.zero
 	local aimed = false
-	if cannon then
-		flow = wish * DRIVE_CANNON_SPEED
-		if target then
-			local off = offTarget(self, target)
-			turn = math.clamp(off * 4, -DRIVE_AIM_TURN, DRIVE_AIM_TURN)
-			aimed = self.open >= Pilot.OPEN and math.abs(off) < DRIVE_AIMED
+	local turnRate = DRIVE_TURN_ACCELERATION
+	if cannon or order.guard or order.punch then
+		flow = wish * (if cannon then DRIVE_CANNON_SPEED else GUARD_SPEED)
+		if target and self.stun <= 0 then
+			local off, most
+			if cannon then
+				off, most = offTarget(self, target), DRIVE_AIM_TURN
+			else
+				off = difference(self.yaw, yawOf(target - self.position))
+				most = if order.punch then PUNCH_TURN else GUARD_TURN
+				turnRate = TURN_ACCELERATION_FIGHT
+			end
+			turn = math.clamp(off * (if order.punch then 8 else 4), -most, most)
+			aimed = cannon and self.open >= Pilot.OPEN and math.abs(off) < DRIVE_AIMED
 		end
 	elseif wish.Magnitude > 0.1 then
 		local off = difference(self.yaw, yawOf(wish))
@@ -171,7 +219,7 @@ function Pilot.drive(self: Pilot, dt: number, move: Vector3, cannon: boolean, ta
 		flow = self:root().LookVector * (DRIVE_SPEED * wish.Magnitude * slower)
 	end
 	self.aimed = if aimed then self.aimed + dt else 0
-	self.turn = approach(self.turn, turn, DRIVE_TURN_ACCELERATION * dt)
+	self.turn = approach(self.turn, turn, turnRate * dt)
 	self.yaw += self.turn * dt
 
 	-- Brakes in front of the edge of the field.
@@ -185,7 +233,7 @@ function Pilot.drive(self: Pilot, dt: number, move: Vector3, cannon: boolean, ta
 	end
 
 	self.flow = nudge(self.flow, flow, DRIVE_ACCELERATION * dt)
-	local place = self.position + self.flow * dt
+	local place = self.position + self:velocity() * dt
 	-- It may have coasted over the edge without a driver; then it only can't go further.
 	local most = math.max(field.radius, out.Magnitude)
 	out = (place - field.center) * FLAT

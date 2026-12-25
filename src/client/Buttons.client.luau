@@ -10,6 +10,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Commands = require(Shared:WaitForChild("Demo"):WaitForChild("Commands"))
 local Helm = require(Shared:WaitForChild("Mech"):WaitForChild("Helm"))
+local TAG = (require(Shared:WaitForChild("Mech")) :: any).TAG
 local remote = ReplicatedStorage:WaitForChild("MechCommand") :: RemoteEvent
 
 local NAVY, ICE, SNOW = Color3.fromRGB(20, 28, 58), Color3.fromRGB(70, 205, 245), Color3.fromRGB(235, 245, 255)
@@ -104,9 +105,17 @@ for i, command in Commands do
 		binding.KeyCode = command.inside
 		inside[binding] = action
 	end
-	action.Pressed:Connect(function()
-		remote:FireServer(command.name, if command.name == "Fire" then aimPoint() else nil)
-	end)
+	if command.hold then
+		-- It goes with the other things the driver holds.
+		action.StateChanged:Connect(function(pressed)
+			Helm.guard = pressed == true
+		end)
+	else
+		local aims = command.name == "Fire" or command.name == "Attack"
+		action.Pressed:Connect(function()
+			remote:FireServer(command.name, if aims then aimPoint() else nil)
+		end)
+	end
 	action.Parent = context
 	actions[command.name] = action
 end
@@ -129,19 +138,23 @@ local function refresh()
 	local input = UserInputService.PreferredInput
 	local driver = model and model:GetAttribute("Driver")
 	local mine = driver == Players.LocalPlayer.UserId
+	local duel = model and model:GetAttribute("Duel") == true
 	local count = 0
 	for _, command in Commands do
-		local on = command.on and model and model:GetAttribute(command.name) == true
+		local on = command.on and model and model:GetAttribute(command.state or command.name) == true
 		local text = if on then command.on :: string else command.text
 		if input == Enum.PreferredInput.KeyboardAndMouse then
 			local key = if mine and command.inside == Enum.KeyCode.MouseLeftButton
 				then "Click"
+				elseif mine and command.inside == Enum.KeyCode.MouseRightButton then "Right click"
 				else UserInputService:GetStringForKeyCode(command.key)
 			text ..= `  [{key}]`
 		end
 		buttons[command.name].Text = text
-		-- While somebody else drives there is nothing to press.
-		local usable = if mine then command.seat ~= "outside" else not driver and command.seat ~= "inside"
+		-- While somebody else drives there is nothing to press, and in a duel only its end.
+		local usable = if mine
+			then command.seat ~= "outside"
+			else not driver and command.seat ~= "inside" and (not duel or command.name == "Duel")
 		buttons[command.name].Visible = usable
 		actions[command.name].Enabled = usable
 		count += if usable then 1 else 0
@@ -155,14 +168,17 @@ local function refresh()
 end
 
 local function follow(mech: Instance)
+	if not mech:GetAttribute("Drivable") then
+		return
+	end
 	model = mech
 	mech.AttributeChanged:Connect(refresh)
 	refresh()
 end
 
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
-CollectionService:GetInstanceAddedSignal("SnowDigger"):Connect(follow)
-for _, mech in CollectionService:GetTagged("SnowDigger") do
+CollectionService:GetInstanceAddedSignal(TAG):Connect(follow)
+for _, mech in CollectionService:GetTagged(TAG) do
 	follow(mech)
 end
 refresh()

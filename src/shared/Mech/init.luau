@@ -1,11 +1,18 @@
 --!strict
--- The snow digger: a big mech made completely by code. `Mech.build()` makes the model; every plate that will move is a
+-- A big fighting mech made completely by code. `Mech.build()` makes the model; every plate that will move is a
 -- piece with its own Motor6D, listed by Rig.luau and drawn in Pieces/.
 
 local Meshes = require(script.Meshes)
 local Rig = require(script.Rig)
+local Themes = require(script.Themes)
 
 local Mech = {}
+
+-- Every model with this tag comes alive on the clients.
+Mech.TAG = "Mech"
+
+-- The parts of the first mech, for the next ones.
+local twins: { [string]: { Meshes.Part } } = {}
 
 export type Built = { model: Model, pieces: number, parts: number, triangles: number }
 
@@ -15,15 +22,18 @@ function Mech.rig(): Rig.Rig
 	require(script.Pieces.Head)(rig)
 	require(script.Pieces.Legs)(rig)
 	require(script.Pieces.Arms)(rig)
-	require(script.Pieces.Digger)(rig)
+	require(script.Pieces.DrillArm)(rig)
 	require(script.Pieces.Back)(rig)
 	return rig
 end
 
--- Builds the model standing on `ground`, looking along its -Z. Yields: every mesh is made on the way.
-function Mech.build(ground: CFrame): Built
+-- Builds the model standing on `ground`, looking along its -Z. Yields: every mesh is made on the way. `theme` is a name in
+-- Themes. Build one after the other: the second one uses meshes of the first.
+function Mech.build(ground: CFrame, theme: string?): Built
+	local themeName = theme or "Frost"
 	local model = Instance.new("Model")
-	model.Name = "SnowDigger"
+	model.Name = string.gsub(Themes[themeName].name, " ", "")
+	model:SetAttribute("Theme", themeName)
 
 	local rig = Mech.rig()
 	local joints: { [string]: CFrame } = {}
@@ -37,9 +47,10 @@ function Mech.build(ground: CFrame): Built
 	local failure: string?
 	for _, piece in rig.pieces do
 		task.spawn(function()
-			local ok, parts, amount = pcall(Meshes.build, piece.shape)
+			local ok, parts, amount = pcall(Meshes.build, piece.shape, Themes[themeName], twins[piece.name])
 			if ok then
 				made[piece.name] = parts
+				twins[piece.name] = twins[piece.name] or parts
 				triangles += amount
 			else
 				failure = `{piece.name}: {parts}`
@@ -92,6 +103,10 @@ function Mech.build(ground: CFrame): Built
 	local shot = Instance.new("RemoteEvent")
 	shot.Name = "Shot"
 	shot.Parent = model
+	-- The same for a punch, and for what a hit does to this mech.
+	local act = Instance.new("RemoteEvent")
+	act.Name = "Act"
+	act.Parent = model
 
 	return { model = model, pieces = #rig.pieces, parts = count, triangles = triangles }
 end

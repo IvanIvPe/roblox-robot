@@ -1,10 +1,11 @@
 --!strict
--- Snow that flies on this client: puffs, chunks, rings of light and mounds left on the ground. Everything comes from a
+-- Snow (or whatever another mech throws, by its colour) that flies on this client: puffs, chunks, rings of light and mounds left on the ground. Everything comes from a
 -- fixed number of parts that are used again; when all are busy, the oldest one is taken.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Palette = require(script.Parent.Palette)
 local Templates = require(script.Parent.Templates)
 
 local Burst = {}
@@ -13,6 +14,9 @@ type Body = {
 	parts: { BasePart },
 	-- Size of each part when the body has a radius of 1.
 	sizes: { Vector3 },
+	-- The parts that take on a colour.
+	colored: { BasePart },
+	color: Color3,
 	busy: boolean,
 	age: number,
 	life: number,
@@ -27,7 +31,8 @@ type Body = {
 	kind: string,
 }
 
-local COUNTS = { Snowball = 44, Chunk = 30, Ring = 5, Mound = 3 }
+local COUNTS = { Snowball = 60, Chunk = 40, Ring = 8, Mound = 4 }
+local WHITE = Color3.new(1, 1, 1)
 local PARKED = CFrame.new(0, 20000, 0)
 
 local pools: { [string]: { Body } } = {}
@@ -114,7 +119,7 @@ function Burst.prepare()
 		local template = templates:WaitForChild(kind) :: Model
 		local pool: { Body } = {}
 		for i = 1, count do
-			local parts, sizes = {}, {}
+			local parts, sizes, colored = {}, {}, {}
 			for _, original in template:GetChildren() do
 				local part = original:Clone() :: BasePart
 				part.CastShadow = false
@@ -122,10 +127,15 @@ function Burst.prepare()
 				part.Parent = home
 				table.insert(parts, part)
 				table.insert(sizes, part.Size)
+				if part.Name ~= "line" then
+					table.insert(colored, part)
+				end
 			end
 			pool[i] = {
 				parts = parts,
 				sizes = sizes,
+				colored = colored,
+				color = if kind == "Ring" then Palette.ice else WHITE,
 				busy = false,
 				age = 0,
 				life = 1,
@@ -146,7 +156,7 @@ function Burst.prepare()
 	RunService.PreRender:Connect(update)
 end
 
-local function take(kind: string): Body?
+local function take(kind: string, color: Color3): Body?
 	local pool = pools[kind]
 	if not pool then
 		return nil
@@ -162,6 +172,12 @@ local function take(kind: string): Body?
 	end
 	best.busy = true
 	best.age = 0
+	if best.color ~= color then
+		best.color = color
+		for _, part in best.colored do
+			part.Color = color
+		end
+	end
 	return best
 end
 
@@ -173,9 +189,9 @@ local function anyTurn(): CFrame
 	return CFrame.Angles(math.random() * 6.3, math.random() * 6.3, math.random() * 6.3)
 end
 
--- A soft ball of snow that swells, slows down and shrinks away.
-function Burst.puff(position: Vector3, velocity: Vector3, radius: number, life: number)
-	local body = take("Snowball")
+-- A soft ball of snow that swells, slows down and shrinks away. `color` is multiplied with the white of the snow.
+function Burst.puff(position: Vector3, velocity: Vector3, radius: number, life: number, color: Color3?)
+	local body = take("Snowball", color or WHITE)
 	if body then
 		-- Turns only around the vertical, so that the painted light stays on top.
 		body.frame = CFrame.Angles(0, math.random() * 6.3, 0) + position
@@ -187,8 +203,8 @@ function Burst.puff(position: Vector3, velocity: Vector3, radius: number, life: 
 end
 
 -- A hard piece that flies in an arc and bounces on the ground at height `floor`.
-function Burst.chunk(position: Vector3, velocity: Vector3, radius: number, life: number, floor: number)
-	local body = take("Chunk")
+function Burst.chunk(position: Vector3, velocity: Vector3, radius: number, life: number, floor: number, color: Color3?)
+	local body = take("Chunk", color or WHITE)
 	if body then
 		body.frame = CFrame.new(position) * anyTurn()
 		body.velocity = velocity
@@ -199,15 +215,15 @@ function Burst.chunk(position: Vector3, velocity: Vector3, radius: number, life:
 end
 
 -- A ring of light around the Y axis of `frame`.
-function Burst.ring(frame: CFrame, from: number, to: number, life: number)
-	local body = take("Ring")
+function Burst.ring(frame: CFrame, from: number, to: number, life: number, color: Color3?)
+	local body = take("Ring", color or Palette.ice)
 	if body then
 		body.frame, body.from, body.to, body.life = frame, from, to, life
 	end
 end
 
-function Burst.mound(position: Vector3, radius: number, life: number)
-	local body = take("Mound")
+function Burst.mound(position: Vector3, radius: number, life: number, color: Color3?)
+	local body = take("Mound", color or WHITE)
 	if body then
 		body.frame = CFrame.new(position) * CFrame.Angles(0, math.random() * 6.3, 0)
 		body.to, body.life = radius, life
@@ -215,7 +231,8 @@ function Burst.mound(position: Vector3, radius: number, life: number)
 end
 
 -- Snow thrown to all sides from a point on the ground. `power` 1 is the cannon's hit.
-function Burst.splash(position: Vector3, power: number)
+-- The pieces fall to the height `floor`, or stay at the height of the point.
+function Burst.splash(position: Vector3, power: number, color: Color3?, floor: number?)
 	local low = math.round(12 * power)
 	for i = 1, low do
 		local angle = (i + math.random() * 0.6) / low * 2 * math.pi
@@ -224,7 +241,8 @@ function Burst.splash(position: Vector3, power: number)
 			position + out * (2 * power) + Vector3.yAxis,
 			out * between(34, 50) * power + Vector3.yAxis * between(4, 14),
 			between(2.4, 3.8) * math.sqrt(power),
-			between(0.8, 1.25)
+			between(0.8, 1.25),
+			color
 		)
 	end
 	for _ = 1, math.round(9 * power) do
@@ -233,7 +251,8 @@ function Burst.splash(position: Vector3, power: number)
 			position + out * 2 + Vector3.yAxis * 2,
 			out * 12 + Vector3.yAxis * between(28, 62) * power,
 			between(2.2, 4.4) * math.sqrt(power),
-			between(0.9, 1.5)
+			between(0.9, 1.5),
+			color
 		)
 	end
 	for _ = 1, math.round(18 * power) do
@@ -244,7 +263,8 @@ function Burst.splash(position: Vector3, power: number)
 			(out + Vector3.yAxis * between(24, 56)) * math.sqrt(power),
 			between(0.45, 1.15),
 			between(1.1, 1.9),
-			position.Y
+			floor or position.Y,
+			color
 		)
 	end
 end

@@ -69,6 +69,13 @@ candidates side by side, **labelled**, in the light of the game.
 - Weight comes from the feet: a standing foot never moves, the leg is solved to reach it, the hips drop a little at each landing.
 - One time line in seconds for a transformation, each part with its own start, length and an ease that overshoots a bit. Run it
   backwards to close. Start the next part before the last one ends.
+- You see: a knee or elbow turns over in a deep bend → the bend was taken from the direction to the foot → turn the joint around one fixed
+  axis of the body, as a hinge.
+- You see: a foot in the air jumps when something hits the machine → the step follows the speed, and that changed at once → give the feet a
+  smoothed speed.
+- You see: a gun points a few degrees beside a near target → it is aimed from the shoulder, but turns in the elbow → aim from the joint that turns.
+- A shot that feels weak or old: look at the path and the speed first. Straight, over 400 studs a second, with a light trail and sparks at the
+  hit, reads as energy; an arc with lumps reads as a catapult.
 - Look at it as a row of frozen copies in Edit, one for each moment, then measure: slide of standing feet, reach, fastest joint.
 
 - A satisfying action has three parts: a short wind-up, the hit (sound, particles, a small shake, a number), the recovery. A digging or hitting
@@ -92,6 +99,8 @@ candidates side by side, **labelled**, in the light of the game.
 - Everything plays, nobody hears it, no error: the `AudioEmitter` was not directly under a part or attachment (ours was under the
   `AudioPlayer`), so it had no place in the world. Measure what arrives: `AudioListener` → `Wire` → `AudioAnalyzer.PeakLevel`. Above
   1 it crackles, and sounds that overlap add up.
+- A fight adds up to 2-3.5 whatever the single volumes are. Fix: an own `AudioListener` on the camera, the same `AudioInteractionGroup` on it and
+  on the emitters, then `Wire` → `AudioLimiter` (`MaxLevel` -1) → `Wire` → `AudioDeviceOutput`. Measured: never over 0.89.
 - `SoundService.DefaultListenerLocation` can't be read or set by a game script (December 2026), only in Studio. Look for an
   `AudioListener` under the camera and the character, and make one if there is none.
 - Good free sounds: `AssetService:SearchAudio` with `Artist = "Pro Sound Effects"`. Many files start with 0.1-0.2 s of silence: read

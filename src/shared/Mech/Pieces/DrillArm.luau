@@ -1,6 +1,6 @@
 --!strict
--- The right forearm: a snow blower with a drill in front. Its armour is cut into 4 rows of 3 plates and the drill into 4
--- quarters, each with its own joint, because all of it opens when the arm turns into the snow cannon.
+-- The right forearm: a thick drum with a drill in front. Its armour is cut into 4 rows of 3 plates and the drill into 4
+-- quarters, each with its own joint, because all of it opens when the arm turns into the cannon.
 
 local Mech = script.Parent.Parent
 local Palette = require(Mech.Palette)

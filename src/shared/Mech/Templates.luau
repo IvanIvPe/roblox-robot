@@ -74,6 +74,18 @@ local draw: { [string]: (Shape.Shape) -> () } = {
 	Snowball = function(shape)
 		ball(shape, CFrame.identity, 1, 9, 6, { color = Palette.snow, line = 0.05 })
 	end,
+	-- The shot: a ball of energy that charges, and the bolt that flies along -Z, 1 thick and 1 long.
+	Core = function(shape)
+		ball(shape, CFrame.identity, 1, 12, 8, { glow = true })
+	end,
+	Bolt = function(shape)
+		shape:lathe(
+			CFrame.Angles(-math.pi / 2, 0, 0),
+			P(0, -0.62, 0.35, -0.38, 0.8, 0.05, 1, 0.24, 0.72, 0.33, 0, 0.38),
+			10,
+			{ glow = true }
+		)
+	end,
 	Chunk = function(shape)
 		shape:lathe(CFrame.Angles(0.3, 0, 0.2), P(0, -0.9, 0.85, -0.35, 0.95, 0.3, 0.4, 0.85, 0, 0.95), 5, {
 			color = Palette.snow,

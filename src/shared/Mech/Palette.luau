@@ -1,5 +1,5 @@
 --!strict
--- The colours of the snow digger.
+-- The colours the pieces are drawn in; Themes turns them into those of another mech.
 
 local rgb = Color3.fromRGB
 

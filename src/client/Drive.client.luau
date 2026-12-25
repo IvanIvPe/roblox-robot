@@ -7,11 +7,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
-local Helm = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech"):WaitForChild("Helm"))
+local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
+local Fight = require(Mech:WaitForChild("Fight"))
+local Helm = require(Mech:WaitForChild("Helm"))
+local Puppet = require(Mech:WaitForChild("Puppet"))
+local TAG = (require(Mech) :: any).TAG
 local remote = ReplicatedStorage:WaitForChild("MechHelm") :: UnreliableRemoteEvent
 
 local player = Players.LocalPlayer
 local ICE, ORANGE = Color3.fromRGB(150, 230, 255), Color3.fromRGB(255, 150, 60)
+local RED = Color3.fromRGB(255, 60, 50)
 
 local SEND_EVERY = 1 / 20
 local FARTHEST = 1000
@@ -99,8 +104,18 @@ local function aim(dt: number)
 	local from, way = camera.CFrame.Position, camera.CFrame.LookVector
 	local hit = workspace:Raycast(from, way * FARTHEST, params)
 	Helm.aim = if hit then hit.Position else from + way * FARTHEST
+	-- On the body of another mech: the ground it stands on, not the ground far behind it.
+	local nearest = if hit then hit.Distance else FARTHEST
+	local onEnemy = false
+	for model, pilot in Puppet.mechs do
+		local distance = if model ~= Helm.model then Fight.along(from, way, pilot.position) else nil
+		if distance and distance < nearest then
+			nearest, onEnemy = distance, true
+			Helm.aim = pilot.position
+		end
+	end
 
-	ringLine.Color = if Helm.ready then ORANGE else ICE
+	ringLine.Color = if onEnemy then RED elseif Helm.ready then ORANGE else ICE
 	center.BackgroundColor3 = ringLine.Color
 	local size = if Helm.ready then 26 else 34
 	ring.Size = ring.Size:Lerp(UDim2.fromOffset(size, size), 1 - math.exp(-14 * dt))
@@ -108,13 +123,13 @@ local function aim(dt: number)
 	sinceSent += dt
 	if sinceSent >= SEND_EVERY then
 		sinceSent = 0
-		remote:FireServer(workspace:GetServerTimeNow(), Helm.move, Helm.aim)
+		remote:FireServer(workspace:GetServerTimeNow(), Helm.move, Helm.aim, Helm.guard)
 	end
 end
 
 local function start(model: Model)
 	Helm.model = model
-	Helm.move, Helm.aim, Helm.ready = Vector3.zero, nil, false
+	Helm.move, Helm.aim, Helm.ready, Helm.guard = Vector3.zero, nil, false, false
 	Helm.root = model:GetAttribute("Root") :: CFrame
 	focus.Parent = workspace
 	look(Helm.root, DRIVE_LOOK)
@@ -169,7 +184,7 @@ local function follow(model: Instance)
 	refresh()
 end
 
-CollectionService:GetInstanceAddedSignal("SnowDigger"):Connect(follow)
-for _, model in CollectionService:GetTagged("SnowDigger") do
+CollectionService:GetInstanceAddedSignal(TAG):Connect(follow)
+for _, model in CollectionService:GetTagged(TAG) do
 	follow(model)
 end

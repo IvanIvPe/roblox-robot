@@ -1,8 +1,10 @@
 --!strict
--- How the mech moves: breathing, heavy steps and the right arm that turns into the snow cannon.
+-- How the mech moves: breathing, heavy steps, the right arm that turns into the snow cannon, and the fight: the punch with
+-- the drill, the shield, being hit, falling on its knees and winning.
 -- Every pose is computed, there are no recorded animations. A foot on the ground stays exactly where it was put, and the
 -- legs bend to reach it. Pure numbers: `step` returns where the hips are and how far each joint is turned.
 
+local Fight = require(script.Parent.Fight)
 local Rig = require(script.Parent.Rig)
 local Shot = require(script.Parent.Shot)
 
@@ -19,6 +21,11 @@ export type Input = {
 	-- What the open cannon points at, and how full it is, 0 to 1.
 	target: Vector3?,
 	charge: number,
+	-- Seconds into a punch, nil without one.
+	punch: number?,
+	guard: boolean?,
+	down: boolean?,
+	cheer: boolean?,
 }
 export type Pose = { hips: CFrame, joints: { [string]: CFrame } }
 
@@ -62,6 +69,21 @@ type Data = {
 	pitch: Spring,
 	side: Spring,
 	recoil: Spring,
+	-- The fight, all 0 to 1: drawn back, thrown forward, behind the shield, arms up after a win; and what a hit does.
+	wind: Spring,
+	strike: Spring,
+	shield: Spring,
+	cheer: Spring,
+	flinch: Spring,
+	roll: Spring,
+	-- 0 standing, 1 on its knees.
+	kneel: number,
+	-- The speed that the feet expect: a hit changes the real one at once, a foot in the air can't follow that.
+	expected: Vector3,
+	-- Set for one step when the knees hit the ground.
+	fell: boolean,
+	drill: number,
+	drillSpeed: number,
 }
 export type Motion = typeof(setmetatable({} :: Data, Motion))
 
@@ -77,6 +99,13 @@ local REACH = THIGH + SHIN - 0.12
 local AIR, DOWN, LIFT = 0.62, 0.16, 2.1
 local QUICK_AIR, QUICK_DOWN = 0.44, 0.07
 local WALK, RUN = 6.4, 11
+
+-- The punch: when the arm is thrown and when it is pulled back, in seconds.
+local THROW, PULL_BACK = 0.3, 0.74
+-- On its knees: height of the hips, feet back and up, toes down.
+local KNEEL_HIPS = 8.1
+local KNEEL_FOOT = CFrame.new(0, 1.9, 6.3) * CFrame.Angles(-1.05, 0, 0)
+local FALL_TIME, RISE_TIME = 0.95, Fight.RISE
 
 local function smooth(t: number): number
 	return t * t * t * (t * (t * 6 - 15) + 10)
@@ -164,6 +193,17 @@ function Motion.new(rig: Rig.Rig, root: CFrame): Motion
 			pitch = spring(0),
 			side = spring(0),
 			recoil = spring(0),
+			wind = spring(0),
+			strike = spring(0),
+			shield = spring(0),
+			cheer = spring(0),
+			flinch = spring(0),
+			roll = spring(0),
+			kneel = 0,
+			expected = Vector3.zero,
+			fell = false,
+			drill = 0,
+			drillSpeed = 0,
 			dip = spring(0),
 			sway = spring(0),
 			surge = spring(0),
@@ -177,7 +217,7 @@ end
 
 -- Where a foot belongs when the mech stands on `root`.
 local function homeOf(self: Motion, foot: Foot, root: CFrame): CFrame
-	local wide = math.clamp(self.cannon / 0.5, 0, 1)
+	local wide = math.clamp(math.max(self.cannon / 0.5, self.shield.value * 0.8, self.strike.value * 0.6), 0, 1)
 	if wide > 0 then
 		local offset = IDENTITY:Lerp(foot.stance, wide)
 		return placeUnder(root, CFrame.new(offset.Position) * foot.home * offset.Rotation)
@@ -185,8 +225,45 @@ local function homeOf(self: Motion, foot: Foot, root: CFrame): CFrame
 	return placeUnder(root, foot.home)
 end
 
+-- Falls on its knees, or gets up again. Returns whether the knees carry it.
+local function kneel(self: Motion, dt: number, input: Input): boolean
+	self.fell = false
+	local before = self.kneel
+	if input.down then
+		if before == 0 then
+			for _, foot in self.feet do
+				foot.swing, foot.planted = nil, foot.now
+			end
+		end
+		self.kneel = math.min(before + dt / FALL_TIME, 1)
+		if before < 1 and self.kneel == 1 then
+			self.fell = true
+			self.lean.speed -= 1.6
+			self.dip.speed -= 4
+			-- From here it gets up on its own two feet.
+			for _, foot in self.feet do
+				foot.planted = homeOf(self, foot, input.root)
+			end
+		end
+	else
+		self.kneel = math.max(before - dt / RISE_TIME, 0)
+	end
+	if self.kneel == 0 then
+		return false
+	end
+	local share = smooth(self.kneel)
+	for _, foot in self.feet do
+		foot.now = foot.planted:Lerp(placeUnder(input.root, foot.home) * KNEEL_FOOT, share)
+	end
+	return true
+end
+
 local function stepFeet(self: Motion, dt: number, input: Input)
 	self.landed = nil
+	self.expected = self.expected:Lerp(input.velocity, 1 - math.exp(-dt * 12))
+	if kneel(self, dt, input) then
+		return
+	end
 	local moving = input.velocity.Magnitude > 0.3 or math.abs(input.turn) > rad(4)
 
 	local inAir: Foot?
@@ -230,7 +307,7 @@ local function stepFeet(self: Motion, dt: number, input: Input)
 			swing = math.min(swing + dt / self.air, 1)
 			-- Put it down ahead, so that the body passes over it while it stands.
 			local ahead = (1 - swing) * self.air + (self.air + 2 * self.down) / 2
-			local future = CFrame.new(input.root.Position + input.velocity * ahead)
+			local future = CFrame.new(input.root.Position + self.expected * ahead)
 				* input.root.Rotation
 				* angles(0, input.turn * ahead, 0)
 			local target = homeOf(self, foot, future)
@@ -275,6 +352,12 @@ local function bone(down: Vector3, front: Vector3): CFrame
 	return CFrame.fromMatrix(Vector3.zero, y:Cross(z), y, z)
 end
 
+-- The same for a bone that turns around the axis `right`. It may point anywhere: on its knees the shin points back, where
+-- a front would flip over.
+local function hinged(down: Vector3, right: Vector3): CFrame
+	return CFrame.fromMatrix(Vector3.zero, right, -down, right:Cross(-down))
+end
+
 local function leg(self: Motion, side: string, hips: CFrame, joints: { [string]: CFrame })
 	local foot = self.feet[side]
 	local rest = self.rest
@@ -290,11 +373,12 @@ local function leg(self: Motion, side: string, hips: CFrame, joints: { [string]:
 	local thighDown = direction * math.cos(bend) + toFront * math.sin(bend)
 	local knee = hip.Position + thighDown * THIGH
 	local shinDown = (hip.Position + direction * distance - knee).Unit
+	local right = direction:Cross(toFront)
 
-	local thigh = towards(hip, bone(thighDown, front))
+	local thigh = towards(hip, hinged(thighDown, right))
 	joints["Thigh" .. side] = thigh
 	local shinFrame = hip * thigh * rest["Shin" .. side]
-	local shin = towards(shinFrame, bone(shinDown, front))
+	local shin = towards(shinFrame, hinged(shinDown, right))
 	joints["Shin" .. side] = shin
 	local footFrame = shinFrame * shin * rest["Foot" .. side]
 	joints["Foot" .. side] = towards(footFrame, ankle)
@@ -309,12 +393,107 @@ local function leg(self: Motion, side: string, hips: CFrame, joints: { [string]:
 	end
 end
 
+local UP = Vector3.yAxis
+local SHIELD_TURN = angles(0, rad(-90), 0)
+-- From the middle of the shield to its joint.
+local SHIELD_JOINT = CFrame.new(2.4, 0.8, 0)
+
+-- What the arms do in a fight, laid over what they do anyway. Directions are seen from the mech: right, up, back.
+local function fightArms(self: Motion, input: Input, chest: CFrame, joints: { [string]: CFrame }, breath: number)
+	local rest = self.rest
+	local root = input.root
+	local knees = smooth(self.kneel)
+	local wind, strike = math.clamp(self.wind.value, 0, 1), self.strike.value
+	local cheer, shield = self.cheer.value, self.shield.value
+
+	-- Turns the two bones of an arm towards `upper` and then towards what `lower` says for that elbow.
+	local function reach(
+		side: string,
+		weight: number,
+		upper: Vector3,
+		front: Vector3,
+		lower: (elbow: Vector3) -> Vector3
+	)
+		if math.abs(weight) < 1e-3 then
+			return
+		end
+		local shoulder = chest * rest["UpperArm" .. side]
+		local arm = towards(shoulder, root.Rotation * bone(upper.Unit, front))
+		joints["UpperArm" .. side] = joints["UpperArm" .. side]:Lerp(arm, weight)
+		local elbow = shoulder * joints["UpperArm" .. side] * rest["Forearm" .. side]
+		local way = lower(root:PointToObjectSpace(elbow.Position)).Unit
+		local forearm = towards(elbow, root.Rotation * bone(way, front))
+		joints["Forearm" .. side] = joints["Forearm" .. side]:Lerp(forearm, weight)
+	end
+
+	-- Drawn back beside the body, then thrown at the chest of the enemy. Near an enemy the elbow stays back.
+	reach("R", wind, Vector3.new(0.42, -0.6, 0.68), UP, function()
+		return Vector3.new(0.04, 0.22, -1)
+	end)
+	local aim = Vector3.new(0, 21, -28)
+	if input.target then
+		local at = root:PointToObjectSpace(input.target)
+		aim = Vector3.new(math.clamp(at.X, -9, 9), 21, math.min(at.Z, -14))
+	end
+	local near = math.clamp((29 + aim.Z) / 11, 0, 1)
+	reach("R", strike, Vector3.new(-0.12, -0.1, -1):Lerp(Vector3.new(0.4, -0.7, 0.4), near), UP, function(elbow)
+		return aim - elbow
+	end)
+
+	-- The left arm goes up in front of the chest and the plough blade slides from the shoulder in front of it.
+	reach("L", shield, Vector3.new(0.18, -0.5, -0.85), -Vector3.xAxis, function()
+		return Vector3.new(0.42, 0.9, -0.2)
+	end)
+	joints.HandL = joints.HandL:Lerp(angles(0, 0, 0.35), shield)
+	if shield > 1e-3 then
+		local shoulder = chest * rest.ShoulderL * rest.Plough
+		local elbow = chest * rest.UpperArmL * joints.UpperArmL * rest.ForearmL * joints.ForearmL
+		local middle = elbow * Vector3.new(0, -3.4, 0) + root:VectorToWorldSpace(Vector3.new(0.6, 0.1 * breath, -3.1))
+		local place = CFrame.new(middle) * root.Rotation * angles(0.08, 0, 0) * SHIELD_TURN * SHIELD_JOINT
+		joints.Plough = (joints.Plough or IDENTITY):Lerp(shoulder:ToObjectSpace(place), shield)
+	end
+
+	-- The winner lifts the drill to the sky.
+	reach("R", cheer, Vector3.new(0.62, 0.42, -0.35), -Vector3.zAxis, function()
+		return Vector3.new(0.1, 1, -0.12)
+	end)
+	reach("L", cheer * 0.8, Vector3.new(-0.6, -0.6, 0.1), -Vector3.zAxis, function()
+		return Vector3.new(-0.1, -0.35, -0.8)
+	end)
+
+	-- A hit throws the arms out.
+	local thrown = math.clamp(self.flinch.value, -0.4, 1) * (1 - knees)
+	joints.UpperArmL *= angles(-0.2 * thrown, 0, -0.5 * thrown)
+	joints.UpperArmR *= angles(-0.2 * thrown, 0, 0.4 * thrown)
+
+	-- On its knees it leans on the drill, the other arm hangs.
+	reach("R", knees, Vector3.new(0.5, -0.8, -0.35), -Vector3.zAxis, function(elbow)
+		-- The tip of the drill rests on the ground.
+		local fall = math.clamp(elbow.Y / 16.6, 0.1, 0.95)
+		return Vector3.new(0.28 * math.sqrt(1 - fall * fall), -fall, -0.96 * math.sqrt(1 - fall * fall))
+	end)
+	reach("L", knees, Vector3.new(-0.18, -1, -0.05), -Vector3.zAxis, function()
+		return Vector3.new(0.05, -1, -0.3)
+	end)
+end
+
 -- The shot: throws the arm, the trunk and the hips back. The feet stay.
 function Motion.kick(self: Motion)
 	self.recoil.speed += 19
 	self.surge.speed += 15
 	self.lean.speed += 2.4
 	self.dip.speed -= 7
+end
+
+-- A hit throws the body along `way` (in the world); `strength` 1 is a full one.
+function Motion.hurt(self: Motion, root: CFrame, way: Vector3, strength: number)
+	local push = root:VectorToObjectSpace(way) * strength
+	self.lean.speed += push.Z * 3.4
+	self.surge.speed += push.Z * 11
+	self.sway.speed += push.X * 11
+	self.roll.speed -= push.X * 4
+	self.flinch.speed += 10 * strength
+	self.dip.speed -= 5 * strength
 end
 
 function Motion.step(self: Motion, dt: number, input: Input): Pose
@@ -347,22 +526,43 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 	local tremble = charge * charge
 	local recoil = pull(self.recoil, 0, 1.6, 0.5, dt)
 
+	local punch = input.punch
+	local wind = pull(self.wind, if punch and punch < THROW then 1 else 0, 2.6, 0.9, dt)
+	local strike = pull(self.strike, if punch and punch >= THROW and punch < PULL_BACK then 1 else 0, 3.4, 0.62, dt)
+	local shield = pull(self.shield, if input.guard then 1 else 0, 3, 0.85, dt)
+	local cheer = pull(self.cheer, if input.cheer then 1 else 0, 1.1, 0.8, dt)
+	local flinch = pull(self.flinch, 0, 1.9, 0.5, dt)
+	local roll = pull(self.roll, 0, 1.7, 0.45, dt)
+	local knees = smooth(self.kneel)
+
 	local root = input.root
 	local right, left = root:ToObjectSpace(self.feet.R.now), root:ToObjectSpace(self.feet.L.now)
 	local walking =
 		pull(self.moving, if input.velocity.Magnitude > 0.3 or math.abs(input.turn) > rad(4) then 1 else 0, 1.2, 1, dt)
 	local aiming = part(0.3, 0.85)
-	local calm = 1 - math.max(walking, aiming)
+	local calm = 1 - math.clamp(math.max(walking, aiming, wind, strike, shield, knees), 0, 1)
 	local breath = math.sin(time * 2 * math.pi / 3.8)
 
 	-- The weight goes over the foot that stands.
 	local onRight = if self.feet.R.swing then 0.12 elseif self.feet.L.swing then 0.88 else 0.5
 	local over = right.Position:Lerp(left.Position, 1 - onRight)
 	local sway = pull(self.sway, over.X * 0.42, 1.3, 0.9, dt)
-	local surge = pull(self.surge, ((right.Z + left.Z) / 2) * 0.4 + 0.5 * aiming, 1.3, 0.9, dt)
+	local surge = pull(
+		self.surge,
+		(1 - knees) * (((right.Z + left.Z) / 2) * 0.4 + 0.5 * aiming + 1.2 * wind - 2.4 * strike),
+		1.3 + 1.6 * math.clamp(strike, 0, 1),
+		0.9,
+		dt
+	)
 	local dip = pull(self.dip, 0, 2.1, 0.42, dt)
 	local stride = pull(self.twist, math.clamp((left.Z - right.Z) / 6, -1, 1) * (1 - aiming), 2.2, 1, dt)
-	local lean = pull(self.lean, -0.075 * walking * (1 + self.pace) - 0.09 * aiming - 0.05 * charge, 1.8, 0.4, dt)
+	local lean = pull(
+		self.lean,
+		-0.075 * walking * (1 + self.pace) - 0.09 * aiming - 0.05 * charge - 0.05 * shield + 0.06 * cheer,
+		1.8,
+		0.4,
+		dt
+	)
 
 	-- Hips: low enough for both feet to reach the ground.
 	local height = HIPS
@@ -370,6 +570,9 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 		- 0.35 * walking
 		- 0.75 * aiming
 		- 0.35 * charge
+		- 0.8 * shield
+		- 0.5 * wind
+		- 0.7 * strike
 		+ 0.1 * breath * (1 - 0.7 * math.max(walking, aiming))
 		+ dip
 	local place = root * CFrame.new(sway, 0, surge)
@@ -381,26 +584,40 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 		local highest = foot.now.Position.Y + math.sqrt(math.max(REACH ^ 2 - away ^ 2, 16)) + HIP_DROP - root.Y
 		height = math.min(height, highest - 0.12)
 	end
-	local tilt = (onRight - 0.5) * 0.07 * walking
-	local hips = place * CFrame.new(0, height, 0) * angles(lean * 0.35, stride * 0.14 - 0.16 * aiming, tilt)
+	height += (KNEEL_HIPS + 0.3 * dip - height) * knees
+	local tilt = (onRight - 0.5) * 0.07 * walking + 0.3 * roll
+	-- The whole body goes into a punch, and turns the left shoulder to the enemy behind the shield.
+	local twist = -0.38 * wind + 0.5 * strike - 0.42 * shield
+	local hips = place
+		* CFrame.new(0, height, 0)
+		* angles(lean * 0.35, stride * 0.14 - 0.16 * aiming + 0.25 * twist, tilt)
 
 	leg(self, "R", hips, joints)
 	leg(self, "L", hips, joints)
 
 	-- Trunk: turns against the hips; with the cannon the right shoulder goes back.
 	local windup = math.sin(math.clamp(c / 0.6, 0, 1) * math.pi)
-	joints.Waist = angles(lean * 0.35, -stride * 0.13 - 0.08 * aiming - 0.05 * windup, -tilt)
+	joints.Waist = angles(
+		lean * 0.35 - 0.06 * strike - 0.24 * knees,
+		-stride * 0.13 - 0.08 * aiming - 0.05 * windup + 0.35 * twist,
+		-tilt + 0.3 * roll
+	)
 	joints.Chest = angles(
-		lean * 0.6 + 0.022 * breath * calm - 0.05 * windup,
-		-stride * 0.13 - 0.1 * aiming - 0.08 * windup - 0.13 * recoil,
-		-tilt * 0.6
+		lean * 0.6 + 0.022 * breath * calm - 0.05 * windup - 0.1 * strike - 0.42 * knees + 0.12 * cheer,
+		-stride * 0.13 - 0.1 * aiming - 0.08 * windup - 0.13 * recoil + 0.75 * twist,
+		-tilt * 0.6 + 0.5 * roll
 	)
 	local waist = hips * rest.Waist * joints.Waist
 	local chest = waist * rest.Chest * joints.Chest
 
 	-- The head keeps looking ahead while the body works, and looks around when there is nothing to do.
 	local look = angles(
-		0.03 * breath - 0.03 * aiming + math.noise(time * 0.21, 4.2) * 0.14 * calm,
+		0.03 * breath
+			- 0.03 * aiming
+			+ math.noise(time * 0.21, 4.2) * 0.14 * calm
+			+ 0.5 * flinch
+			- 0.75 * knees
+			+ 0.2 * cheer,
 		math.noise(time * 0.27, 1.7) * 0.75 * calm - 0.07 * aiming,
 		0.05 * aiming
 	)
@@ -431,8 +648,9 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 	-- sides and trembles while it charges.
 	local up, aside = rad(2), 0
 	if input.target and aiming > 0.95 then
-		local way = root:VectorToObjectSpace(Shot.direction(root * Shot.MUZZLE, input.target))
-		up = math.clamp(math.asin(way.Y), -0.25, 0.6)
+		-- Barrel and elbow lie on one line, and the elbow is what turns.
+		local way = root:VectorToObjectSpace(Shot.direction(elbow.Position, input.target))
+		up = math.clamp(math.asin(way.Y), -0.62, 0.6)
 		aside = math.clamp(math.atan2(-way.X, -way.Z), -0.25, 0.25)
 	end
 	local pitch = pull(self.pitch, up, 1.4, 1, dt)
@@ -445,13 +663,15 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 	local relaxed = angles(0.06 * walking + 0.2 * windup + 0.02 * breath, 0, 0)
 	joints.ForearmR = relaxed:Lerp(towards(elbow, barrel), aiming)
 
+	joints.Plough = CFrame.new(0, 0.06 * breath * calm, 0) * angles(0, 0, -0.16 * part(1.9, 0.6, outBack))
+	fightArms(self, input, chest, joints, breath)
+
 	-- Shoulder: the three layers fan out to let the arm pass.
-	local fan = part(0.5, 0.5, outBack)
+	local fan = math.max(part(0.5, 0.5, outBack), 0.7 * strike, cheer)
 	local rise = 0.05 * breath * calm
 	joints.ScaleR1 = CFrame.new(-0.15 * fan, 0.75 * fan + rise, 0.3 * fan) * angles(0, 0, 0.26 * fan)
 	joints.ScaleR2 = CFrame.new(0.2 * fan, 0.45 * fan + rise * 0.6, 0.15 * fan) * angles(0, 0, 0.14 * fan)
 	joints.ScaleR3 = CFrame.new(0.55 * fan, 0.15 * fan + rise * 0.3, 0) * angles(0, 0, 0.02 * fan)
-	joints.Plough = CFrame.new(0, 0.06 * breath * calm, 0) * angles(0, 0, -0.16 * part(1.9, 0.6, outBack))
 
 	-- Armour plates: they lift in a wave from the front to the back, slide, and the front ones lock open like petals.
 	for row = 1, 4 do
@@ -473,7 +693,10 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 	end
 
 	-- The drill spins, stops and splits; the barrel comes out of the middle.
-	local turns = angles(0, -4 * math.pi * part(0.1, 1.15), 0)
+	local fast = if punch and punch < PULL_BACK then 30 elseif input.cheer then 14 else 0
+	self.drillSpeed += (fast - self.drillSpeed) * (1 - math.exp(-dt * (if fast > 0 then 14 else 3)))
+	self.drill = (self.drill + self.drillSpeed * dt) % (2 * math.pi)
+	local turns = angles(0, -4 * math.pi * part(0.1, 1.15) - self.drill, 0)
 	-- The quarters gather around the mouth while it charges, and the shot throws them open.
 	local split = part(1.22, 0.5, outBack) - 0.22 * charge + 0.3 * recoil
 	for quarter = 1, 4 do
@@ -496,7 +719,7 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 	joints.Impeller = angles(0, self.spin, 0)
 
 	-- Blades on the back: always a little alive, spread wide when the cannon locks.
-	local spread = part(2.05, 0.55, outBack) + 0.35 * recoil
+	local spread = part(2.05, 0.55, outBack) + 0.35 * recoil + 0.6 * strike + 0.8 * cheer - 0.7 * knees
 	for i, by in { 9, 1, -11 } do
 		local flutter = 0.018 * math.sin(time * 1.65 + i * 0.8) - dip * 0.05
 		joints[`Blade{i}R`] = angles(0, -0.12 * spread, rad(by) * spread + flutter)

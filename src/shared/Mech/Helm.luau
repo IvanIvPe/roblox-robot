@@ -8,6 +8,8 @@ local Helm = {
 	move = Vector3.zero,
 	-- What the crosshair points at.
 	aim = nil :: Vector3?,
+	-- The shield is held up.
+	guard = false,
 
 	root = CFrame.identity,
 	-- The open cannon points at the crosshair and may fire.

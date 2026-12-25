@@ -1,14 +1,13 @@
 --!strict
 -- All sounds of the mech in one list. They come from the Pro Sound Effects library that Roblox offers to every game.
 -- `from` skips the silence at the start (measured), so that the hit is heard when it is seen.
--- The volumes are measured too: the shot and the hit together stay just under 1 at the listener; above that it crackles.
-
-local Players = game:GetService("Players")
-local SoundService = game:GetService("SoundService")
+-- The volumes are measured too: alone, each sound peaks at 0.2 to 0.6 at its player. Above 1 at the ear it crackles; the
+-- limiter below holds them together under that.
 
 local Sounds = {}
 
-type Entry = { id: number, from: number, volume: number, speed: number, fade: number? }
+-- With `glide` the pitch slides to that speed in GLIDE seconds: a machine that goes off or on.
+type Entry = { id: number, from: number, volume: number, speed: number, fade: number?, glide: number? }
 export type Voice = { entry: Entry, player: AudioPlayer, stopping: number }
 
 local LIST: { [string]: Entry } = {
@@ -30,31 +29,43 @@ local LIST: { [string]: Entry } = {
 	-- Avalanche Crashing 3 and Snow Impact, Big Hits
 	Crash = { id = 9113216700, from = 0.13, volume = 0.75, speed = 0.95 },
 	Snow = { id = 9125965109, from = 0.15, volume = 0.6, speed = 0.8 },
+	-- Alien Machine Gun Servo 1: the part where it turns
+	Drill = { id = 9113092756, from = 0.16, volume = 0.9, speed = 0.8 },
+	-- Helicopter Crash 1 and Robot Impact, Metal Clangs 4
+	Hit = { id = 9114795278, from = 0.08, volume = 0.75, speed = 0.85 },
+	Clang = { id = 9125819216, from = 0.04, volume = 0.6, speed = 0.75 },
+	-- Pod Big Blasts Whine 7, and the pod of the cannon
+	Off = { id = 9117730563, from = 3.1, volume = 1, speed = 1.1, fade = 0.4, glide = 0.3 },
+	On = { id = 9125772427, from = 2.6, volume = 0.9, speed = 0.4, fade = 0.4, glide = 1.1 },
 }
+
+local GLIDE = 1.6
 
 local FAR = { [0] = 1, [60] = 1, [140] = 0.55, [280] = 0.2, [480] = 0 }
 
+local GROUP = "Mechs"
 local listening = false
 
--- 3D sound needs a listener. The engine makes one when SoundService says where; scripts can't read that setting, so look
--- for the listener itself and make one on the camera when there is none.
+-- The mechs have their own listener on the camera, so that a limiter can hold them all together: in a fight a shot, a hit,
+-- a drill and four feet can come at once.
 local function listen()
 	if listening then
 		return
 	end
 	listening = true
-	local camera = workspace.CurrentCamera
-	local character = Players.LocalPlayer.Character
-	for _, place in { camera, character } :: { Instance } do
-		if place:FindFirstChildWhichIsA("AudioListener", true) then
-			return
-		end
-	end
 	local listener = Instance.new("AudioListener")
+	listener.Name = "MechListener"
+	listener.AudioInteractionGroup = GROUP
+	local limiter = Instance.new("AudioLimiter")
+	limiter.MaxLevel = -1
 	local output = Instance.new("AudioDeviceOutput")
-	local wire = Instance.new("Wire")
-	wire.SourceInstance, wire.TargetInstance = listener, output
-	wire.Parent, output.Parent, listener.Parent = output, SoundService, camera
+	for _, pair in { { listener, limiter }, { limiter, output } } :: { { Instance } } do
+		local wire = Instance.new("Wire")
+		wire.SourceInstance, wire.TargetInstance = pair[1], pair[2]
+		wire.Parent = pair[2]
+	end
+	limiter.Parent, output.Parent = listener, listener
+	listener.Parent = workspace.CurrentCamera
 end
 
 -- A sound at a part or an attachment, ready to be played again and again.
@@ -66,6 +77,7 @@ function Sounds.voice(name: string, parent: Instance): Voice
 	player.Asset = `rbxassetid://{entry.id}`
 	local emitter = Instance.new("AudioEmitter")
 	emitter:SetDistanceAttenuation(FAR)
+	emitter.AudioInteractionGroup = GROUP
 	local wire = Instance.new("Wire")
 	wire.SourceInstance, wire.TargetInstance = player, emitter
 	-- The emitter takes its place from its parent: anywhere else than right in the part it stays silent, without an error.
@@ -82,6 +94,20 @@ function Sounds.play(voice: Voice, strength: number?)
 	player.PlaybackSpeed = entry.speed * (0.95 + math.random() * 0.1)
 	player.TimePosition = entry.from
 	player:Play()
+	local glide = entry.glide
+	if glide then
+		local mine = voice.stopping
+		task.spawn(function()
+			local passed = 0
+			while passed < GLIDE and voice.stopping == mine do
+				passed += task.wait()
+				player.PlaybackSpeed = entry.speed + (glide - entry.speed) * math.min(passed / GLIDE, 1)
+			end
+			if voice.stopping == mine then
+				Sounds.stop(voice)
+			end
+		end)
+	end
 end
 
 function Sounds.stop(voice: Voice)

@@ -75,9 +75,19 @@ code ahead. The server answers with the position and the time of the wish it bel
 the client compared the old position of the server with its own newest one → keep the last 2 s of the own way, compare with the place at
 that time, and move only by the difference. Measured in the robot project with 220 ms ping: 0.15 studs off. Test it with the network simulator.
 
+**Computer opponents:**
+
+- Let the computer write the same wishes as a player (direction, aim, shield, attack), and one module carry them out. Then it can't cheat, and
+  every rule is tested by a duel of two computers.
+- You see: it hardly ever shoots → its aiming mistake was rolled again with every thought, so the gun never settled → roll it once for each shot.
+- You see: the same side wins nearly always → the one that is updated first cancels the hit of the other → a hit that is nearly there lands anyway.
+- Count before you balance: length of a round, who won, health left, and how often each weapon was used.
+
 ## Thinking like a cheater
 
 - Ask for every new remote: *what is the worst call somebody can make, 100 times a second?*
+- A name from the client is looked up in the table of actions itself, and nothing found means return. A list for the buttons can hold names
+  without an action, and then the server throws an error for every such message.
 - `ProximityPrompt`, `ClickDetector` and `Touched` can be faked. Check the distance and the state again on the server.
 - Everything in `ReplicatedStorage` and every client script can be read. Secrets, prices that count and random rolls stay on
   the server.

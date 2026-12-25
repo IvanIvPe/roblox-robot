@@ -42,9 +42,11 @@ here (not only in the local memory) and commit.
   becomes a giant cannon.
 - Our own design, never a copy of the robot in the video.
 - **The robot is for fighting, not for digging** (owner, 2026-12-25). This replaces the first idea of a snow digger: don't
-  build or suggest digging. "Snow digger" and `SnowDigger` in the code and the guide are only the old name.
+  build or suggest digging.
+- **Its weapons must feel hi-tech** (owner, 2026-12-25): shots fly fast and straight, like energy, never like a catapult.
+- Names, picked by Claude, the owner can change them: the hero is "Frost Breaker", the enemy "Magma Breaker" (crimson and black).
 - The look, confirmed by the owner (2026-12-24): dark blue and orange armour, ice blue lights, the right arm opens into a
-  giant drill or snow cannon.
+  giant drill or cannon.
 - Its own marks, kept until the owner says otherwise: a snowflake reactor in the chest, a drill for a hand, a snow plough blade on the left shoulder,
   snowcat tracks on the calves, a miner's lamp on the forehead.
 - Made by code, without uploads. Where everything is: `GUIDE.md`. Read it before searching the code, and update it in the
@@ -52,8 +54,11 @@ here (not only in the local memory) and commit.
 - Every plate that moves is its own piece with its own joint, planned from the first phase. Code moves the joints in order.
 - One big robot may have a few hundred parts. That is too many for something each player carries (about 45 there).
 - Phases: 1. body and look, with screenshots from several sides (recommended level: high). 2. joints and the arm's
-  transformation. 3. shooting, effects, sound. 4. a player gets in and drives it (level: high).
-  All four are done (2026-12-25); the owner still has to listen to the sounds and drive it. There is no phase 5 yet.
+  transformation. 3. shooting, effects, sound. 4. a player gets in and drives it (level: high). 5. the fight
+  against an enemy mech: punch, shield, cannon, health, knockout (level: high).
+  All five are done (2026-12-25); the owner still has to listen to the sounds and fight in it.
+- Phase 6, wished by the owner (2026-12-25), not started: several robots to choose from, with different colours, looks, powers and
+  punches.
 
 ## Tools and safety
 

@@ -1,12 +1,13 @@
 --!strict
--- Every mech with the tag "SnowDigger" comes alive on this client.
+-- Every model with the tag of the mechs comes alive on this client.
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Puppet = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech"):WaitForChild("Puppet"))
+local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
+local Puppet = require(Mech:WaitForChild("Puppet"))
 
-local TAG = "SnowDigger"
+local TAG = (require(Mech) :: any).TAG
 local release: { [Instance]: () -> () } = {}
 
 local function add(model: Instance)

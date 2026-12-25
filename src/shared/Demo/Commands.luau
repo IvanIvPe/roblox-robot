@@ -4,35 +4,45 @@
 export type Command = {
 	name: string,
 	text: string,
-	-- The text while it is on.
+	-- The text while the attribute with the name `state` (or else the name of the command) is on.
 	on: string?,
+	state: string?,
 	key: Enum.KeyCode,
 	pad: Enum.KeyCode,
 	-- Only for the driver, or only without one.
 	seat: "inside" | "outside" | nil,
 	-- One more key for the driver.
 	inside: Enum.KeyCode?,
+	-- Works as long as it is pressed, and goes with the helm instead of its own message.
+	hold: boolean?,
 }
 
+local Key = Enum.KeyCode
 local Commands: { Command } = {
-	{ name = "Cannon", text = "Open cannon", on = "Close cannon", key = Enum.KeyCode.C, pad = Enum.KeyCode.ButtonL2 },
 	{
-		name = "Fire",
-		text = "Fire!",
-		key = Enum.KeyCode.F,
-		pad = Enum.KeyCode.ButtonR2,
-		inside = Enum.KeyCode.MouseLeftButton,
+		name = "Attack",
+		text = "Drill punch",
+		on = "Fire!",
+		state = "Cannon",
+		key = Key.F,
+		pad = Key.ButtonR2,
+		seat = "inside",
+		inside = Key.MouseLeftButton,
 	},
-	{ name = "Come", text = "Come here", key = Enum.KeyCode.V, pad = Enum.KeyCode.ButtonY, seat = "outside" },
 	{
-		name = "Patrol",
-		text = "Start patrol",
-		on = "Stop patrol",
-		key = Enum.KeyCode.B,
-		pad = Enum.KeyCode.DPadUp,
-		seat = "outside",
+		name = "Shield",
+		text = "Shield",
+		key = Key.Q,
+		pad = Key.ButtonL2,
+		seat = "inside",
+		inside = Key.MouseRightButton,
+		hold = true,
 	},
-	{ name = "Leave", text = "Get out", key = Enum.KeyCode.E, pad = Enum.KeyCode.ButtonB, seat = "inside" },
+	{ name = "Cannon", text = "Open cannon", on = "Close cannon", key = Key.C, pad = Key.ButtonX },
+	{ name = "Fire", text = "Fire!", key = Key.F, pad = Key.ButtonR2, seat = "outside" },
+	{ name = "Come", text = "Come here", key = Key.V, pad = Key.ButtonY, seat = "outside" },
+	{ name = "Duel", text = "Robot duel", on = "Stop the duel", key = Key.B, pad = Key.DPadUp, seat = "outside" },
+	{ name = "Leave", text = "Get out", key = Key.E, pad = Key.ButtonB, seat = "inside" },
 }
 
 return Commands

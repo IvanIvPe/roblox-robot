@@ -41,12 +41,13 @@ function Cockpit.new(
 	seat.Size = Vector3.one
 	seat.CFrame = root + Vector3.yAxis * 5
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ObjectText = "Snow digger"
+	prompt.ObjectText = "Frost Breaker"
 	prompt.ActionText = "Drive"
 	prompt.MaxActivationDistance = REACH
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = seat
 	seat.Parent = model
+	model:SetAttribute("Drivable", true)
 
 	local self = setmetatable(
 		{
