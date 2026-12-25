@@ -28,7 +28,9 @@ A normal game with ProfileStore is far below this; a save after every purchase i
 restart the outdated servers. Old and new servers must not write the same save. Versions keep the first write of each
 UTC hour for 30 days, so one player's progress can be brought back.
 
-Leaderboards: an ordered data store with whole numbers, written every few minutes and on leaving, never on every change.
+Leaderboards: an ordered data store with whole numbers, written every few minutes and on leaving, never on every change. `SetAsync` of an
+ordered store fails with 517 "Additional parameter UserIds not allowed" when it gets a list of user ids: leave the third argument out
+(seen 2026-12-25; it only shows with the real store).
 Studio tests write to a store with another name.
 
 ## Passes

@@ -67,7 +67,9 @@ local function write(id: number)
 		if ok then
 			for try = 1, TRIES do
 				ok, problem = pcall(function()
-					get():SetAsync(tostring(id), score, { id })
+					-- Without the list of user ids that other stores take: an ordered one refuses the whole call. The key is
+					-- the user id already.
+					get():SetAsync(tostring(id), score)
 				end)
 				-- A newer score is on its way already.
 				if ok or (written[id] ~= nil and written[id] ~= score) then
