@@ -62,6 +62,7 @@ local function view(part: BasePart): View
 			UDim2.fromScale(0.36, 0.14),
 			if left then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
 		)
+		names[side].TextTruncate = Enum.TextTruncate.AtEnd
 		local box = Instance.new("Frame")
 		box.Position, box.Size = UDim2.fromScale(x, 0.69), UDim2.fromScale(0.36, 0.15)
 		box.BackgroundColor3 = Color3.fromRGB(34, 40, 62)
@@ -106,7 +107,7 @@ local function names(side: number)
 	local entry = Story.sides[side]
 	if entry then
 		for _, one in views do
-			one.names[side].Text = string.upper(entry.robot.name)
+			one.names[side].Text = entry.name
 			one.bars[side].BackgroundColor3 = entry.robot.bar
 		end
 		entry.model:GetAttributeChangedSignal("Wins"):Connect(score)
@@ -133,6 +134,8 @@ local function react(kind: Story.Kind, side: number)
 		names(side)
 	elseif kind == "over" then
 		say("MECH ARENA", SNOW)
+	elseif kind == "ready" then
+		say("GET READY", SNOW)
 	elseif kind == "start" then
 		say("FIGHT!", SNOW, 2.5)
 	elseif kind == "down" then
@@ -141,7 +144,7 @@ local function react(kind: Story.Kind, side: number)
 		local best = Story.sides[-side]
 		task.delay(2.2, function()
 			if best and message == mine then
-				say(`{string.upper(best.robot.name)} WINS`, best.robot.bar)
+				say(`{best.name} WINS`, best.robot.bar)
 			end
 		end)
 	end

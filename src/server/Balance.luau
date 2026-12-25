@@ -3,10 +3,12 @@
 -- wins and what the damage was done with. From the command bar in Edit:
 -- `print(require(game.ServerScriptService.MechServer:Clone().Balance)(60))`
 -- About 200 fights a second. Both sides think the same way, so this measures the numbers in Robots, not the players.
+-- With the name of a level, `(60, "Hard")`, it says how often that level wins against Normal, over all pairs of robots.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Plan = require(Shared.Arena.Plan)
 local Fight = require(Shared.Mech.Fight)
+local Levels = require(Shared.Mech.Levels)
 local Robots = require(Shared.Mech.Robots)
 
 local Brain = require(script.Parent.Brain)
@@ -38,12 +40,19 @@ local function fighter(robot: Robots.Robot, side: number, dealt: Tally, ring: Ri
 end
 
 -- Returns the share of its health that the winner has left: over 0 when the first one won, under 0 when the second did.
-local function fight(a: Robots.Robot, b: Robots.Robot, dealtA: Tally, dealtB: Tally): (number, number)
+local function fight(
+	a: Robots.Robot,
+	b: Robots.Robot,
+	dealtA: Tally,
+	dealtB: Tally,
+	levelA: Levels.Level,
+	levelB: Levels.Level
+): (number, number)
 	Clock.simulated = 1000
 	local ring = Ring.new(CFrame.identity)
 	local first, second = fighter(a, -1, dealtB, ring), fighter(b, 1, dealtA, ring)
 	first.foe, second.foe = second, first
-	local brains = { Brain.new(first, second), Brain.new(second, first) }
+	local brains = { Brain.new(first, second, levelA), Brain.new(second, first, levelB) }
 	first:revive()
 	second:revive()
 	local apart = Fight.apart(a, b)
@@ -68,7 +77,31 @@ local function fight(a: Robots.Robot, b: Robots.Robot, dealtA: Tally, dealtB: Ta
 	return result, time
 end
 
-return function(rounds: number): string
+local function levels(rounds: number, level: Levels.Level): string
+	local won, seconds, count = 0, 0, 0
+	local last = os.clock()
+	for _, a in Robots.list do
+		for _, b in Robots.list do
+			for _ = 1, rounds do
+				local result, time = fight(a, b, {}, {}, level, Levels.usual)
+				won += if result > 0 then 1 elseif result == 0 then 0.5 else 0
+				seconds += time
+				count += 1
+				if os.clock() - last > WORK then
+					task.wait()
+					last = os.clock()
+				end
+			end
+		end
+	end
+	Clock.simulated = nil
+	return `{level.id} wins {math.round(won / count * 100)} % against {Levels.usual.id}, {math.round(seconds / count)} s`
+end
+
+return function(rounds: number, level: string?): string
+	if level then
+		return levels(rounds, Levels.byId[level])
+	end
 	local lines = {}
 	local wins: Tally, fights: Tally = {}, {}
 	local last = os.clock()
@@ -78,7 +111,7 @@ return function(rounds: number): string
 			local won, seconds, left = 0, 0, 0
 			local dealtA: Tally, dealtB: Tally = {}, {}
 			for _ = 1, rounds do
-				local result, time = fight(a, b, dealtA, dealtB)
+				local result, time = fight(a, b, dealtA, dealtB, Levels.usual, Levels.usual)
 				won += if result > 0 then 1 elseif result == 0 then 0.5 else 0
 				left += math.abs(result)
 				seconds += time

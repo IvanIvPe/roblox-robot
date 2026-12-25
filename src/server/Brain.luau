@@ -1,10 +1,11 @@
 --!strict
 -- The computer in a mech. It holds the same things as a driver (where to go, what to aim at, shield, cannon, punch, power),
--- so it can do nothing that a player can't. How good it is, is written at the top.
+-- so it can do nothing that a player can't. How good it is, is written in Levels.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Field = require(Shared.Mech.Field)
 local Fight = require(Shared.Mech.Fight)
+local Levels = require(Shared.Mech.Levels)
 local Shot = require(Shared.Mech.Shot)
 
 local Clock = require(script.Parent.Clock)
@@ -13,21 +14,14 @@ local Fighter = require(script.Parent.Fighter)
 local Brain = {}
 Brain.__index = Brain
 
--- Seconds between two thoughts, and how late it sees what the enemy starts.
+-- Seconds between two thoughts.
 local THINK = 0.1
-local REACTION = 0.17
--- How often it raises the shield against a punch or a power it sees, and how often it blocks or runs from a shot.
-local BLOCKS_PUNCH, BLOCKS_SHOT, RUNS_FROM_SHOT = 0.45, 0.3, 0.4
--- Studs it aims beside a walking enemy at most.
-local MISS = 9
 -- Nearer than this it does not take out the cannon.
 local NEAR, FAR = 46, 90
 -- After shooting it nearly always runs up to punch, and after punching it often goes back to shooting.
 local RUSHES, SHOOTS = 0.85, 0.65
 -- It punches from this much nearer than the punch reaches.
 local PUNCH_ROOM = 4
--- How likely it is to use its power in one thought, when that would hit.
-local POWER_CHANCE = 0.16
 
 -- How often it hides behind a cover: after a shot, when it is nearly down, and when its shield is empty. It goes only to one
 -- that is this near, waits there this long at most, and not when the enemy is nearer than HIDE_CLEAR. With these numbers it
@@ -45,6 +39,7 @@ type Plan = "shoot" | "rush" | "back" | "hide"
 type Data = {
 	me: Fighter.Fighter,
 	foe: Fighter.Fighter,
+	level: Levels.Level,
 	plan: Plan,
 	-- Until when it may follow this plan, and how many shots or punches are left in it.
 	planUntil: number,
@@ -75,11 +70,12 @@ type Data = {
 }
 export type Brain = typeof(setmetatable({} :: Data, Brain))
 
-function Brain.new(me: Fighter.Fighter, foe: Fighter.Fighter): Brain
+function Brain.new(me: Fighter.Fighter, foe: Fighter.Fighter, level: Levels.Level): Brain
 	return setmetatable(
 		{
 			me = me,
 			foe = foe,
+			level = level,
 			plan = "shoot",
 			planUntil = 0,
 			left = 0,
@@ -132,6 +128,10 @@ end
 
 local function choose(self: Brain, distance: number, now: number)
 	local me = self.me
+	if self.level.rests > 0 and self.plan ~= "back" then
+		self.plan, self.left, self.planUntil = "back", 1, now + self.level.rests * (0.4 + 0.6 * math.random())
+		return
+	end
 	local hides = if self.plan == "shoot" then HIDES else 0
 	if me.health < me.robot.health * Fight.HURT then
 		hides = HIDES_HURT
@@ -158,25 +158,25 @@ end
 
 -- What the enemy starts: shield up, out of the way, or nothing.
 local function defend(self: Brain, now: number, way: Vector3, distance: number)
-	local me, foe = self.me, self.foe
+	local me, foe, level = self.me, self.foe, self.level
 	local punch, power = foe.punch, foe.power
-	if punch and punch ~= self.seenPunch and now - punch.at > REACTION then
+	if punch and punch ~= self.seenPunch and now - punch.at > level.reaction then
 		self.seenPunch = punch
 		local hits = foe.robot.punch.hits
-		if distance < foe.robot.punch.reach + 5 and math.random() < BLOCKS_PUNCH then
+		if distance < foe.robot.punch.reach + 5 and math.random() < level.blocks then
 			self.guardUntil = punch.at + hits[#hits] + 0.25 + math.random() * 0.5
 		end
 	end
-	if power and power ~= self.seenPower and now - power.at > REACTION then
+	if power and power ~= self.seenPower and now - power.at > level.reaction then
 		self.seenPower = power
 		local rules = foe.robot.power
 		local far = rules.reach + (rules.speed or 0) * (rules.till - rules.release)
-		if rules.kind ~= "fortress" and distance < far + 5 and math.random() < BLOCKS_PUNCH then
+		if rules.kind ~= "fortress" and distance < far + 5 and math.random() < level.blocks then
 			self.guardUntil = power.at + rules.till + 0.2
 		end
 	end
 	local shot = foe.shot
-	if shot and shot ~= self.seenShot and now > shot.at - foe.robot.shot.charge + REACTION then
+	if shot and shot ~= self.seenShot and now > shot.at - foe.robot.shot.charge + level.reaction then
 		self.seenShot = shot
 		local from = Shot.muzzle(foe.robot, foe.pilot:root())
 		if
@@ -185,9 +185,9 @@ local function defend(self: Brain, now: number, way: Vector3, distance: number)
 		then
 			local roll = math.random()
 			local lands = shot.at + shot.flight - now
-			if roll < BLOCKS_SHOT then
+			if roll < level.blocksShot then
 				self.guardUntil = now + lands + 0.2
-			elseif roll < BLOCKS_SHOT + RUNS_FROM_SHOT then
+			elseif roll < level.blocksShot + level.runs then
 				self.dodge = way:Cross(Vector3.yAxis) * (if math.random() < 0.5 then 1 else -1)
 				self.dodgeUntil = now + lands
 			end
@@ -258,7 +258,7 @@ local function think(self: Brain, now: number)
 		return
 	end
 
-	if useful(self, now, way, distance) and math.random() < POWER_CHANCE then
+	if useful(self, now, way, distance) and math.random() < self.level.power then
 		me.aim = foe.pilot.position
 		me:special()
 		-- The next thing is a punch: the enemy is frozen, or right in front of it.
@@ -302,8 +302,8 @@ local function think(self: Brain, now: number)
 		walk(self, across - way * math.clamp((70 - distance) / 25, -1, 1))
 		if me:charging() then
 			-- Luck for the next one; if it changed all the time, the barrel would never settle.
-			self.lead = math.random() * 0.8
-			self.miss = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 2 * MISS
+			self.lead = self.level.leadLeast + math.random() * (self.level.leadMost - self.level.leadLeast)
+			self.miss = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 2 * self.level.miss
 		else
 			local quick = math.min(foe.pilot:velocity().Magnitude / 8, 1)
 			local ahead = foe.pilot:velocity() * (me.robot.shot.charge * self.lead)
@@ -335,7 +335,7 @@ local function think(self: Brain, now: number)
 			then
 				me:hit()
 				self.left -= 1
-				self.strikeAt = now + me.robot.punch.next + math.random() * 0.7
+				self.strikeAt = now + me.robot.punch.next + math.random() * self.level.lazy
 				if self.left <= 0 then
 					if math.random() < 0.6 then
 						self.plan, self.left, self.planUntil = "back", 1, now + 3.2

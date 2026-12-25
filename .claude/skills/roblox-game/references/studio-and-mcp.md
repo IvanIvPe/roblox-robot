@@ -51,7 +51,13 @@
   `StarterPlayer.PlayerModule.InputContexts` with a `Vector2`, from Client.
 - The view swings wildly in a test or a film → the owner moved the real mouse over Studio → for the film set `Scale = 0` on the
   `MouseBinding` of that action, from Client.
-- Several real clients need `StudioTestService:ExecuteMultiplayerTestAsync(n, args)`, started from Edit with `task.spawn`.
+- Several real clients need `StudioTestService:ExecuteMultiplayerTestAsync(n, args)`, started from Edit with `task.spawn`. Each opens a Studio window of
+  about 2 GB; after about 40 s `list_roblox_studios` shows them with the name null and "not responsive", and they work all the same. Which one is the server shows
+  `execute_luau`: `Client` fails only there. `AddPlayers(1)` and `EndTest` on the server, `LeaveTest` on a client. The windows run the code from the start of
+  the test: end it and start again after a change.
+- A slow connection for one player: `settings().Network` in the window of that client only. Write the old values down and put them back.
+- The camera stands still in a test after an `execute_luau` that went from a menu into the game → the tool puts `CameraType` back to what it was when the
+  call began, and says so in the console → begin the next call after the change, or set `Custom` again.
 
 ## Rojo
 

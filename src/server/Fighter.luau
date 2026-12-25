@@ -19,6 +19,8 @@ Fighter.__index = Fighter
 local PUBLISH, PUBLISH_DRIVEN = 0.5, 0.1
 -- Seconds the barrel gets to settle on the target.
 local SETTLE, SETTLE_DRIVEN = 0.5, 0.15
+-- A blow waits this long at most for the wishes of the one it hits.
+local LATEST = 0.2
 
 -- `gone`: it has left the barrel.
 type Fired = { at: number, target: Vector3, flight: number, gone: boolean }
@@ -38,8 +40,10 @@ type Data = {
 	driven: boolean,
 	move: Vector3,
 	goal: CFrame,
-	-- How long the wishes of the driver travel.
+	-- How long the wishes of the driver travel; 0 for the computer.
 	lag: number,
+	-- What is about to hit it, and when that is decided.
+	blows: { { at: number, land: () -> () } },
 	-- What the crosshair points at.
 	aim: Vector3?,
 	cannon: boolean,
@@ -97,6 +101,7 @@ function Fighter.new(model: Model, robot: Robots.Robot, home: CFrame, ring: Ring
 			move = Vector3.zero,
 			goal = home,
 			lag = 0,
+			blows = {},
 			aim = nil :: Vector3?,
 			cannon = false,
 			firing = false,
@@ -334,6 +339,16 @@ function Fighter.hurt(self: Fighter, blow: Fight.Blow)
 	self:publish()
 end
 
+-- `land` decides whether something hits this mech. It does so as its driver saw that moment: a shield raised and a step
+-- made in time count, although the news of them is still on its way. Otherwise a slow connection could block nothing.
+function Fighter.meet(self: Fighter, land: () -> ())
+	if self.lag <= 0 then
+		land()
+	else
+		table.insert(self.blows, { at = Clock.now() + math.min(self.lag, LATEST), land = land })
+	end
+end
+
 local function updateGuard(self: Fighter, dt: number)
 	local can = self.wantsGuard
 		and not (self.down or self.punch or self.power)
@@ -375,16 +390,21 @@ local function updatePunch(self: Fighter, now: number)
 	local moment = rules.hits[punch.done + 1]
 	if moment and time >= moment then
 		punch.done += 1
-		self.ring:strike(self.pilot:root(), rules.reach, rules.arc, rules.damage)
-		if self.foe and Fight.reaches(self.pilot:root(), self.foe.pilot.position, rules.reach, rules.arc) then
-			self.foe:hurt({
-				kind = "punch",
-				damage = rules.damage,
-				from = self.pilot.position,
-				push = rules.push,
-				stun = Fight.STUN,
-				burn = rules.burn,
-			})
+		local foe, root = self.foe, self.pilot:root()
+		self.ring:strike(root, rules.reach, rules.arc, rules.damage)
+		if foe then
+			foe:meet(function()
+				if Fight.reaches(root, foe.pilot.position, rules.reach, rules.arc) then
+					foe:hurt({
+						kind = "punch",
+						damage = rules.damage,
+						from = root.Position,
+						push = rules.push,
+						stun = Fight.STUN,
+						burn = rules.burn,
+					})
+				end
+			end)
 		end
 	end
 	if time >= rules.length then
@@ -409,26 +429,33 @@ local function updatePower(self: Fighter, now: number)
 		local due = rules.release + power.done * (rules.till - rules.release) / rules.hits
 		local foe = self.foe
 		local root = self.pilot:root()
-		local there = foe and Fight.reaches(root, foe.pilot.position, rules.reach, rules.arc)
-		if there and rules.kind == "inferno" and Field.blocked(self.ring.field, root.Position, foe.pilot.position) then
-			-- The breath does not go through a cover.
-			there = false
+		local dash = rules.kind == "dash"
+		local function reached(): boolean
+			return foe ~= nil
+				and Fight.reaches(root, foe.pilot.position, rules.reach, rules.arc)
+				-- The breath does not go through a cover.
+				and not (rules.kind == "inferno" and Field.blocked(self.ring.field, root.Position, foe.pilot.position))
 		end
-		if time >= due and rules.kind ~= "dash" then
+		if time >= due and not dash then
 			self.ring:strike(root, rules.reach, rules.arc, rules.damage)
 		end
-		if time >= due and (there or rules.kind ~= "dash") then
+		if time >= due and (not dash or reached()) then
 			power.done += 1
-			if there then
-				foe:hurt({
-					kind = "power",
-					damage = rules.damage,
-					from = self.pilot.position,
-					push = rules.push,
-					stun = rules.stun,
-					chill = rules.chill,
-					burn = rules.burn,
-				})
+			if foe then
+				foe:meet(function()
+					-- The dash has touched it already.
+					if dash or reached() then
+						foe:hurt({
+							kind = "power",
+							damage = rules.damage,
+							from = root.Position,
+							push = rules.push,
+							stun = rules.stun,
+							chill = rules.chill,
+							burn = rules.burn,
+						})
+					end
+				end)
 			end
 		end
 	end
@@ -446,19 +473,24 @@ local function land(self: Fighter, center: Vector3)
 	for i, cover in self.ring.covers do
 		self.ring:hurt(i, Fight.shotDamage(rules, center, cover.position), center)
 	end
-	local damage = if foe then Fight.shotDamage(rules, center, foe.pilot.position) else 0
-	if damage > 0 then
-		foe:hurt({
-			kind = "shot",
-			damage = damage,
-			-- Felt from where it was shot, so that a shield in front helps.
-			from = self.pilot.position,
-			push = rules.push * damage / rules.damage,
-			stun = Fight.STUN,
-			chill = rules.chill,
-			burn = rules.burn,
-			shock = rules.shock,
-		})
+	-- Felt from where it was shot, so that a shield in front helps.
+	local from = self.pilot.position
+	if foe then
+		foe:meet(function()
+			local damage = Fight.shotDamage(rules, center, foe.pilot.position)
+			if damage > 0 then
+				foe:hurt({
+					kind = "shot",
+					damage = damage,
+					from = from,
+					push = rules.push * damage / rules.damage,
+					stun = Fight.STUN,
+					chill = rules.chill,
+					burn = rules.burn,
+					shock = rules.shock,
+				})
+			end
+		end)
 	end
 end
 
@@ -540,6 +572,9 @@ function Fighter.update(self: Fighter, dt: number)
 			push = Fight.SLAM_PUSH,
 			stun = 0,
 		})
+	end
+	while self.blows[1] and now >= self.blows[1].at do
+		(table.remove(self.blows, 1) :: any).land()
 	end
 	updatePunch(self, now)
 	updatePower(self, now)

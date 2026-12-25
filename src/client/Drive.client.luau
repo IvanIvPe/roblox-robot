@@ -84,6 +84,7 @@ local function look(frame: CFrame, up: number)
 end
 
 local sinceSent = 0
+local sentGuard = false
 -- Of the robot it drives.
 local size = 1
 
@@ -91,7 +92,7 @@ local size = 1
 local function steer()
 	local humanoid = humanoidOf()
 	-- Keys, thumbstick or gamepad, already turned the way the camera looks.
-	Helm.move = if humanoid then humanoid.MoveDirection * Vector3.new(1, 0, 1) else Vector3.zero
+	Helm.move = if humanoid and not Helm.held() then humanoid.MoveDirection * Vector3.new(1, 0, 1) else Vector3.zero
 	focus.CFrame = CFrame.new(Helm.root.Position + (Vector3.yAxis * UP + camera.CFrame.RightVector * RIGHT) * size)
 	if camera.CameraSubject ~= focus then
 		camera.CameraSubject = focus
@@ -103,7 +104,7 @@ local function aim(dt: number)
 	UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 
 	local params = RaycastParams.new()
-	params.FilterDescendantsInstances = if player.Character then { player.Character } else {}
+	params.FilterDescendantsInstances = Helm.people()
 	local from, way = camera.CFrame.Position, camera.CFrame.LookVector
 	local hit = workspace:Raycast(from, way * FARTHEST, params)
 	Helm.aim = if hit then hit.Position else from + way * FARTHEST
@@ -124,33 +125,11 @@ local function aim(dt: number)
 	ring.Size = ring.Size:Lerp(UDim2.fromOffset(wide, wide), 1 - math.exp(-14 * dt))
 
 	sinceSent += dt
-	if sinceSent >= SEND_EVERY then
-		sinceSent = 0
+	-- A shield must not wait for its turn.
+	if sinceSent >= SEND_EVERY or Helm.guard ~= sentGuard then
+		sinceSent, sentGuard = 0, Helm.guard
 		remote:FireServer(workspace:GetServerTimeNow(), Helm.move, Helm.aim, Helm.guard)
 	end
-end
-
-local function start(model: Model)
-	Helm.model = model
-	Helm.move, Helm.aim, Helm.ready, Helm.guard = Vector3.zero, nil, false, false
-	Helm.root = model:GetAttribute("Root") :: CFrame
-	size = Robots.of(model).scale
-	focus.Parent = workspace
-	look(Helm.root, DRIVE_LOOK)
-	zoom(ZOOM, ZOOM)
-	task.delay(0.6, function()
-		if Helm.model == model then
-			zoom(NEAREST_ZOOM, FARTHEST_ZOOM)
-		end
-	end)
-	local humanoid = humanoidOf()
-	if humanoid then
-		-- The jump key would still make the sound of a jump.
-		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
-	end
-	gui.Enabled = true
-	RunService:BindToRenderStep("MechSteer", Enum.RenderPriority.Input.Value + 1, steer)
-	RunService:BindToRenderStep("MechAim", Enum.RenderPriority.Camera.Value + 5, aim)
 end
 
 local function stop()
@@ -173,6 +152,33 @@ local function stop()
 			zoom(walkZoom[1], walkZoom[2])
 		end
 	end)
+end
+
+local function start(model: Model)
+	-- Every round between players has new mechs.
+	if Helm.model then
+		stop()
+	end
+	Helm.model = model
+	Helm.move, Helm.aim, Helm.ready, Helm.guard = Vector3.zero, nil, false, false
+	Helm.root = model:GetAttribute("Root") :: CFrame
+	size = Robots.of(model).scale
+	focus.Parent = workspace
+	look(Helm.root, DRIVE_LOOK)
+	zoom(ZOOM, ZOOM)
+	task.delay(0.6, function()
+		if Helm.model == model then
+			zoom(NEAREST_ZOOM, FARTHEST_ZOOM)
+		end
+	end)
+	local humanoid = humanoidOf()
+	if humanoid then
+		-- The jump key would still make the sound of a jump.
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+	end
+	gui.Enabled = true
+	RunService:BindToRenderStep("MechSteer", Enum.RenderPriority.Input.Value + 1, steer)
+	RunService:BindToRenderStep("MechAim", Enum.RenderPriority.Camera.Value + 5, aim)
 end
 
 local function follow(model: Instance)

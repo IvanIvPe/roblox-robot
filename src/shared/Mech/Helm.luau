@@ -1,6 +1,8 @@
 --!strict
--- The mech that the player of this client drives. The client script Drive writes the wishes, Puppet moves the mech by them
--- at once (without waiting for the server) and writes back where it is.
+-- What the player of this client does: the mech they drive, or the screen they look at. The client script Drive writes the
+-- wishes, Puppet moves the mech by them at once (without waiting for the server) and writes back where it is.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Helm = {
 	model = nil :: Model?,
@@ -18,6 +20,25 @@ local Helm = {
 	-- Fire it to open the screen where the player chooses a robot; `choosing` is true while that is open.
 	choose = Instance.new("BindableEvent"),
 	choosing = false,
+	-- Fire it to watch the fight through the camera of the arena, and to stop that.
+	watch = Instance.new("BindableEvent"),
+	watching = false,
 }
+
+-- The countdown runs: whatever the driver holds counts for nothing yet.
+function Helm.held(): boolean
+	return workspace:GetServerTimeNow() < ((ReplicatedStorage:GetAttribute("MechStart") :: number?) or 0)
+end
+
+-- Rays of the camera don't stop at players: the driver of the other mech stands invisible above it.
+function Helm.people(): { Instance }
+	local characters = {}
+	for _, player in game:GetService("Players"):GetPlayers() do
+		if player.Character then
+			table.insert(characters, player.Character)
+		end
+	end
+	return characters
+end
 
 return Helm

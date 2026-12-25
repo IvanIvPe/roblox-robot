@@ -1,7 +1,8 @@
 --!strict
--- What happens in the fight, told to everything in the arena that reacts to it. Side -1 is the mech that players drive and
--- its half of the arena, side 1 the other one.
+-- What happens in the fight, told to everything in the arena that reacts to it. Side -1 is the mech that starts on the left
+-- and its half of the arena, side 1 the other one.
 --   join   a mech came into the ring              hurt   it lost health; `amount` 1 is a full punch
+--   ready  the countdown runs (both sides)
 --   start  a round begins (both sides)            down   it is knocked out
 --   over   nobody fights any more (both sides)    power  it uses its power
 --   cover  a cover was hit, `amount` 1: broken (both sides)
@@ -14,8 +15,9 @@ local Fight = require(Mech:WaitForChild("Fight"))
 local Robots = require(Mech:WaitForChild("Robots"))
 local TAG = (require(Mech) :: any).TAG
 
-export type Kind = "join" | "start" | "over" | "hurt" | "down" | "power" | "cover"
-export type Side = { model: Model, robot: Robots.Robot }
+export type Kind = "join" | "ready" | "start" | "over" | "hurt" | "down" | "power" | "cover"
+-- `name` is the player in it, or else the robot.
+export type Side = { model: Model, robot: Robots.Robot, name: string }
 type Listener = (kind: Kind, side: number, amount: number) -> ()
 
 local Story = {}
@@ -45,9 +47,10 @@ end
 
 local function follow(instance: Instance)
 	local model = instance :: Model
-	local side = if model:GetAttribute("Drivable") then -1 else 1
+	local side = model:GetAttribute("Side") :: number
 	local robot = Robots.of(model)
-	Story.sides[side] = { model = model, robot = robot }
+	Story.sides[side] =
+		{ model = model, robot = robot, name = (model:GetAttribute("Who") :: string?) or string.upper(robot.name) }
 	local function current(): boolean
 		return Story.sides[side].model == model
 	end
@@ -86,6 +89,8 @@ function Story.begin()
 		for _, side in { -1, 1 } do
 			if fight == "on" then
 				Story.tell("start", side)
+			elseif fight == "ready" then
+				Story.tell("ready", side)
 			elseif fight == "off" then
 				Story.tell("over", side)
 			end

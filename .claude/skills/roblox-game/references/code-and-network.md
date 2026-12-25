@@ -81,6 +81,8 @@ that time, and move only by the difference. Measured in the robot project with 2
   every rule is tested by a duel of two computers.
 - You see: it hardly ever shoots → its aiming mistake was rolled again with every thought, so the gun never settled → roll it once for each shot.
 - You see: the same side wins nearly always → the one that is updated first cancels the hit of the other → a hit that is nearly there lands anyway.
+- You see: a player with a slow connection can't block or dodge anything → the server judges the hit before the news of the shield arrives → decide it as
+  late as that player's messages need to the server, with a small limit (0.2 s), because the client tells the time and could lie.
 - Count before you balance: length of a round, who won, health left, and how often each weapon was used.
 
 ## Thinking like a cheater

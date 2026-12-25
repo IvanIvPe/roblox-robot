@@ -1,5 +1,5 @@
 --!strict
--- The screen where the player chooses a robot and an enemy. It opens once by itself when the player has arrived, and when
+-- The screen where the player chooses a robot, and an enemy and its level for a fight against the computer. It opens once by itself when the player has arrived, and when
 -- `Helm.choose` fires. While it is open `Helm.choosing` is true, the camera is in the hangar of Stage and the character
 -- stands still. It closes with the X, or when this player drives a mech.
 
@@ -20,6 +20,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Light = require(Shared:WaitForChild("Arena"):WaitForChild("Light"))
 local Mech = Shared:WaitForChild("Mech")
 local Helm = require(Mech:WaitForChild("Helm"))
+local Levels = require(Mech:WaitForChild("Levels"))
 local Pose = require(Mech:WaitForChild("Pose"))
 local Robots = require(Mech:WaitForChild("Robots"))
 local Sounds = require(Mech:WaitForChild("Sounds"))
@@ -55,6 +56,7 @@ local shownId: string?
 local shownReady = false
 -- 0 is a random enemy.
 local enemy = 0
+local level = table.find(Levels.list, Levels.usual) or 1
 -- What was before, for the way back.
 local before: { frame: CFrame, fov: number, prompts: boolean, touch: boolean, players: boolean }?
 
@@ -152,7 +154,40 @@ local function changeEnemy(way: number)
 	end
 	enemy = (enemy + way) % (#Robots.list + 1)
 	Sounds.play(tick)
-	panel:against(Robots.list[enemy])
+	panel:against(Robots.list[enemy], Levels.list[level])
+end
+
+local function changeLevel(way: number)
+	if busy then
+		return
+	end
+	level = (level - 1 + way) % #Levels.list + 1
+	Sounds.play(tick)
+	panel:against(Robots.list[enemy], Levels.list[level])
+end
+
+-- Whether the big button starts a fight against the computer, against a player, or puts this one in the line.
+local function look()
+	local mode = ReplicatedStorage:GetAttribute("MechMode")
+	local names = {}
+	for _, model in CollectionService:GetTagged(TAG) do
+		local who = model:GetAttribute("Who")
+		if who then
+			table.insert(names, who)
+		end
+	end
+	if mode == "versus" then
+		local waiting = (ReplicatedStorage:GetAttribute("MechLine") :: number?) or 0
+		panel:situation(
+			"JOIN THE LINE",
+			if waiting > 0 then `FIGHTING NOW, {waiting} IN THE LINE` else "FIGHTING NOW",
+			table.concat(names, " vs ")
+		)
+	elseif mode == "solo" then
+		panel:situation("CHALLENGE!", "FIGHTS THE COMPUTER", names[1] or "A player")
+	else
+		panel:situation("FIGHT!")
+	end
 end
 
 local function humanoidOf(): Humanoid?
@@ -265,12 +300,16 @@ local function fight()
 		if not remote then
 			return false, "The server is not ready yet."
 		end
-		return remote:InvokeServer(chosen.id, if against then against.id else nil)
+		return remote:InvokeServer(chosen.id, if against then against.id else nil, Levels.list[level].id)
 	end)
 	if mine ~= opening then
 		return
 	end
-	if reached and ok then
+	if reached and ok and message == "line" then
+		-- Watch shows the fight until it is this player's turn.
+		close()
+		return
+	elseif reached and ok then
 		-- `draw` closes the screen as soon as the player sits in the robot.
 		task.wait(PATIENCE)
 		if mine == opening then
@@ -297,7 +336,10 @@ local function hints()
 			`{left} / {right}  robot     Right stick  turn     {padKey(Enum.KeyCode.ButtonB)}  close`
 		)
 	elseif input == Enum.PreferredInput.KeyboardAndMouse then
-		panel:hints("[Enter]", "A / D  robot     W / S  enemy     Drag  turn     X  close")
+		-- Against a player there is no enemy and no level to choose.
+		local mode = ReplicatedStorage:GetAttribute("MechMode")
+		local computer = if mode == "versus" or mode == "solo" then "" else "    W / S  enemy    Q / E  level"
+		panel:hints("[Enter]", `A / D  robot{computer}    Drag  turn    X  close`)
 	else
 		panel:hints("", "Drag to turn the robot")
 	end
@@ -407,7 +449,8 @@ local function open()
 	end
 	changed = 0
 	panel:choose(chosen)
-	panel:against(Robots.list[enemy])
+	panel:against(Robots.list[enemy], Levels.list[level])
+	look()
 	refresh()
 	panel.gui.Enabled = true
 	panel:arrange()
@@ -421,11 +464,27 @@ local function open()
 	table.insert(connections, UserInputService.InputChanged:Connect(drag))
 	table.insert(connections, UserInputService.InputEnded:Connect(endDrag))
 	table.insert(connections, UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(hints))
+	for _, name in { "MechMode", "MechLine" } do
+		table.insert(connections, ReplicatedStorage:GetAttributeChangedSignal(name):Connect(look))
+		table.insert(connections, ReplicatedStorage:GetAttributeChangedSignal(name):Connect(hints))
+	end
+	-- The names come with the mechs.
+	table.insert(connections, CollectionService:GetInstanceAddedSignal(TAG):Connect(look))
 	RunService:BindToRenderStep("MechChooseHold", Enum.RenderPriority.Input.Value + 1, hold)
 	RunService:BindToRenderStep("MechChooseView", Enum.RenderPriority.Camera.Value, draw)
 end
 
-panel = Panel.new({ pick = pick, enemy = changeEnemy, fight = fight, close = close })
+panel = Panel.new({
+	pick = pick,
+	enemy = function()
+		changeEnemy(1)
+	end,
+	level = function()
+		changeLevel(1)
+	end,
+	fight = fight,
+	close = close,
+})
 
 local Key = Enum.KeyCode
 action("Before", { Key.A, Key.Left, Key.ButtonL1 }, function()
@@ -440,12 +499,18 @@ end)
 action("EnemyNext", { Key.W, Key.Up }, function()
 	changeEnemy(1)
 end)
+action("LevelBefore", { Key.Q }, function()
+	changeLevel(-1)
+end)
+action("LevelNext", { Key.E }, function()
+	changeLevel(1)
+end)
 action("Fight", { Key.Return, Key.KeypadEnter, Key.ButtonX }, fight)
 action("Close", { Key.X, Key.Backspace, Key.ButtonB }, close)
 -- Nothing happens on these; they must not reach the game behind the screen.
 action(
 	"Nothing",
-	{ Key.Space, Key.E, Key.F, Key.Q, Key.R, Key.C, Key.G, Key.V, Key.B, Key.ButtonY, Key.ButtonL2, Key.ButtonR2 }
+	{ Key.Space, Key.F, Key.R, Key.T, Key.C, Key.G, Key.V, Key.B, Key.ButtonY, Key.ButtonL2, Key.ButtonR2 }
 )
 context.Parent = ReplicatedStorage
 
@@ -455,13 +520,8 @@ curtain.Parent = gui
 
 Helm.choose.Event:Connect(open)
 
--- Once by itself, when nothing lies over the game any more and nobody drives.
+-- Once by itself, when nothing lies over the game any more. While others fight one can challenge them or join the line.
 while player.Presence ~= Enum.PlayerPresence.Connected do
 	player:GetPropertyChangedSignal("Presence"):Wait()
-end
-for _, model in CollectionService:GetTagged(TAG) do
-	if model:GetAttribute("Driver") then
-		return
-	end
 end
 open()

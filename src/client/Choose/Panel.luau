@@ -1,12 +1,13 @@
 --!strict
--- What lies over the hangar: four cards at the bottom left, one plate on the right with the chosen robot, its enemy and the
--- big button, and an X. It only draws and says what was pressed; init.client decides what happens.
+-- What lies over the hangar: four cards at the bottom left, one plate on the right with the chosen robot, the robot and the
+-- level of the computer (or who fights now) and the big button, and an X. It only draws and says what was pressed; init.client decides what happens.
 -- Everything is measured for a small phone in landscape; one number makes it larger on a big screen.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
+local Levels = require(Mech:WaitForChild("Levels"))
 local Robots = require(Mech:WaitForChild("Robots"))
 
 local Panel = {}
@@ -39,8 +40,9 @@ local QUICK = TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Ou
 type Card = { button: TextButton, line: UIStroke, label: TextLabel, shade: Frame, x: number, word: string }
 export type Events = {
 	pick: (id: string) -> (),
-	-- The enemy before (-1) or after (1) this one.
-	enemy: (way: number) -> (),
+	-- The next enemy, and the next level of the computer.
+	enemy: () -> (),
+	level: () -> (),
 	fight: () -> (),
 	close: () -> (),
 }
@@ -60,7 +62,14 @@ type Data = {
 	moves: { TextLabel },
 	power: TextLabel,
 	stripe: Frame,
+	-- What the computer gets, or in its place who fights now.
 	enemy: TextLabel,
+	level: TextLabel,
+	computer: { TextButton },
+	now: TextLabel,
+	fighters: TextLabel,
+	-- What the big button says.
+	call: string,
 	fight: TextButton,
 	fightText: TextLabel,
 	key: TextLabel,
@@ -269,28 +278,38 @@ function Panel.new(events: Events): Panel
 	power.TextYAlignment = Enum.TextYAlignment.Top
 	put(power, PAD, 169, inner, 32)
 
-	-- Who it fights: two arrows and the name between them.
+	-- The computer: a press on its robot or on its level brings the next one.
 	local row = tall - PAD - 2 * TOUCH - 3
-	for _, way in { -1, 1 } do
-		local arrow = button(plate, if way < 0 then PAD else PAD + inner - TOUCH, row, TOUCH, TOUCH, NAVY)
-		arrow.Name = if way < 0 then "EnemyBefore" else "EnemyNext"
-		border(arrow, INK, 2)
-		local sign = text(arrow, 22, BLACK, SNOW)
-		sign.TextXAlignment = Enum.TextXAlignment.Center
-		sign.Text = if way < 0 then "<" else ">"
-		sign.Size = UDim2.fromScale(1, 1)
-		arrow.Activated:Connect(function()
-			events.enemy(way)
-		end)
+	local half = (inner - GAP) / 2
+	local function pick(i: number, id: string, word: string, pressed: () -> ()): (TextButton, TextLabel)
+		local new = button(plate, PAD + (i - 1) * (half + GAP), row, half, TOUCH, NAVY)
+		new.Name = id
+		border(new, EMPTY, 2)
+		local top = text(new, 14, BOLD, MIST)
+		top.Text = word
+		local value = text(new, 15, BLACK, SNOW)
+		value.Name = "Value"
+		for k, label in { top, value } do
+			label.TextXAlignment = Enum.TextXAlignment.Center
+			put(label, 0, if k == 1 then 4 else 21, half, 18)
+		end
+		new.Activated:Connect(pressed)
+		return new, value
 	end
-	local against = text(plate, 14, BOLD, MIST)
-	against.Text = "ENEMY"
-	against.TextXAlignment = Enum.TextXAlignment.Center
-	put(against, PAD + TOUCH, row + 4, inner - 2 * TOUCH, 16)
-	local enemy = text(plate, 15, BLACK, SNOW)
-	enemy.Name = "Enemy"
-	enemy.TextXAlignment = Enum.TextXAlignment.Center
-	put(enemy, PAD + TOUCH, row + 21, inner - 2 * TOUCH, 18)
+	local enemyButton, enemy = pick(1, "Enemy", "ENEMY", events.enemy)
+	local levelButton, level = pick(2, "Level", "LEVEL", events.level)
+	-- In the same place while players fight.
+	local now = text(plate, 14, BOLD, MIST)
+	now.Name = "Now"
+	put(now, PAD, row + 4, inner, 16)
+	local fighters = text(plate, 15, BLACK, SNOW)
+	fighters.Name = "Fighters"
+	put(fighters, PAD, row + 21, inner, 18)
+	for _, label in { now, fighters } do
+		label.TextXAlignment = Enum.TextXAlignment.Center
+		label.TextTruncate = Enum.TextTruncate.AtEnd
+		label.Visible = false
+	end
 
 	local fight = button(plate, PAD, tall - PAD - TOUCH + 3, inner, TOUCH, SNOW)
 	fight.Name = "Fight"
@@ -383,6 +402,11 @@ function Panel.new(events: Events): Panel
 			power = power,
 			stripe = stripe,
 			enemy = enemy,
+			level = level,
+			computer = { enemyButton, levelButton },
+			now = now,
+			fighters = fighters,
+			call = "FIGHT!",
 			fight = fight,
 			fightText = fightText,
 			key = key,
@@ -471,10 +495,23 @@ function Panel.ready(self: Panel, id: string)
 	card.label.Text = card.word
 end
 
--- `robot` nil is a random one.
-function Panel.against(self: Panel, robot: Robots.Robot?)
-	self.enemy.Text = if robot then robot.name else "Random"
+-- What the computer gets. `robot` nil is a random one.
+function Panel.against(self: Panel, robot: Robots.Robot?, level: Levels.Level)
+	self.enemy.Text = if robot then string.upper(robot.id) else "RANDOM"
 	self.enemy.TextColor3 = if robot then robot.bar else SNOW
+	self.level.Text = string.upper(level.id)
+	self.level.TextColor3 = level.color
+end
+
+-- What the big button does (`call`), and who fights now; without `fighters` the player chooses what the computer gets.
+function Panel.situation(self: Panel, call: string, now: string?, fighters: string?)
+	self.call = call
+	for _, each in self.computer do
+		each.Visible = fighters == nil
+	end
+	self.now.Visible, self.fighters.Visible = fighters ~= nil, fighters ~= nil
+	self.now.Text, self.fighters.Text = now or "", fighters or ""
+	self:turn(self.state)
 end
 
 -- What the big button can do now.
@@ -483,8 +520,9 @@ function Panel.turn(self: Panel, state: State)
 	local on = state == "ready"
 	self.fight.BackgroundColor3 = if on then self.chosen.bar else NAVY
 	self.fight.AutoButtonColor = on
-	self.fightText.Text = if state == "starting" then "STARTING..." elseif on then "FIGHT!" else "BUILDING..."
-	self.fightText.TextSize = if on then 25 else 18
+	self.fightText.Text = if state == "starting" then "STARTING..." elseif on then self.call else "BUILDING..."
+	-- A long one would run into the key.
+	self.fightText.TextSize = if on and #self.call < 8 then 25 else 18
 	self.key.Visible = on
 	self.building.Visible = state == "building"
 	self.building.Text = `Building {self.chosen.name}...`

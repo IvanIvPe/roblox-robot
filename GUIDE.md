@@ -1,7 +1,7 @@
 # Fighting mechs: where everything is
 
-Four big mechs made completely by code: no uploaded meshes, no Store models. A player chooses one and an enemy, and they fight
-in a hi-tech arena with an audience and covers that break.
+Four big mechs made completely by code: no uploaded meshes, no Store models. A player chooses one and fights the computer or another
+player in a hi-tech arena with an audience and covers that break. The others wait in a line and watch.
 Read this before searching the code.
 
 | Robot | Looks | Punch | Shot | Power |
@@ -37,17 +37,20 @@ Read this before searching the code.
 | `src/shared/Arena/Look/` | What the arena looks like, one file for each part of it: `build`, `cover` |
 | `src/shared/Arena/Light.luau` | Client: the evening in the arena, daylight in the hangar |
 | `src/shared/Demo/` | `Commands` (the buttons), `Check` (measures the motion), `Preview` (frozen copies in a row, in Edit) |
-| `src/server/Demo.server.luau` | The fights in the test place: builds the four robots, puts two of them in the arena, rounds, duels, checks the choice, the commands and the wishes of the driver |
+| `src/server/Demo.server.luau` | The fights in the test place: builds the four robots, puts two of them in the arena, countdown, rounds, checks the choice, the commands and the wishes of the drivers |
+| `src/server/Match.luau` | **Who fights whom**: the two corners, the line, who stays after a match. Pure rules, no instances and no time |
+| `src/server/MatchCheck.luau` | Plays the rules of `Match` with names; the last line must be `PASS: all 37` |
 | `src/server/Arena.luau` | Puts the arena into the place: invisible walls, floor and covers at once, the look some seconds later |
 | `src/server/Ring.luau` | The covers in a fight: health, breaking, coming back. No instances, so Balance has them too |
 | `src/server/Fighter.luau` | One mech on the server: weapons, power, shield, health, what hits left behind. Whoever commands it only writes wishes into it |
-| `src/server/Brain.luau` | The computer in a mech. It uses the same wishes as a driver; how good it is, is written at the top |
+| `src/server/Brain.luau` | The computer in a mech. It uses the same wishes as a driver; how good it is comes from `Levels` |
+| `src/shared/Mech/Levels.luau` | **How hard the computer is**: Easy, Normal, Hard, Extreme in numbers |
 | `src/server/Balance.luau` | Lets the computer fight every pair hundreds of times without models and counts who wins |
 | `src/server/Clock.luau` | The time the fight counts with; Balance runs it faster |
 | `src/server/Ground.luau` | The height of the ground under a point |
-| `src/server/Cockpit.luau` | Getting in and out: the prompt, one driver at a time, the hidden character |
+| `src/server/Cockpit.luau` | Getting in and out, one for each corner: the prompt, the driver, the hidden character |
 | `src/client/Choose/` | The screen where the player chooses: `init` (keys, camera, asks the server), `Stage` (the hangar, 3000 studs up, only on this client), `Panel` (the words and buttons) |
-| `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Buttons` (demo buttons, keys, gamepad, what the player points at), `Drive` (camera, crosshair and the wishes of the driver) |
+| `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Buttons` (demo buttons, keys, gamepad, what the player points at), `Drive` (camera, crosshair and the wishes of the driver), `Watch` (the camera of a player who watches), `Letters` (text whose letters shake) |
 | `src/client/Arena/` | The arena comes alive: `Story` (tells the others what happens in the fight), `Covers` (plates fly off), `Crowd` (audience and lights), `Screens`, `Noise` (the audience and the horn), `View` (the camera of a player on foot stays inside) |
 
 ## How it works
@@ -100,8 +103,7 @@ hangar use clones, so choosing a robot takes no time.
 
 ## How it fights
 
-- The fight runs while a player drives Frost, or in a duel, when the computer has both. `ReplicatedStorage` has the attribute `MechFight`:
-  `off`, `on` or `over`. Six seconds after a knockout both start again where they are.
+- Who fights is in the next chapter. `ReplicatedStorage` has the attribute `MechFight`: `off`, `ready` (the countdown, nobody moves), `on` or `over`.
 - Punch: `Act` tells every client `Punch` and the time. It lands at the moments in `punch.hits`, if the enemy is within its reach and arc then. The last
   0.12 s nothing stops it, so two punches at the same moment both hit; before that rule the mech that is updated first won nearly always.
 - Power (R): `Act` tells `Power` and the time, it acts from `release` to `till`. At the start of a round it is ready after 45% of its cooldown. A
@@ -111,15 +113,37 @@ hangar use clones, so choosing a robot takes no time.
 - Shield: held, stops 80 to 92% of what comes from the front, costs energy. Without energy it breaks and the mech is stunned for longer.
 - `Fighter:hurt` is the only place that takes health. It throws the mech back, stuns it, and tells the clients `Hurt` (push, stun, damage,
   blocked). After a stun it is steady for 1.7 s, or the first hit would win the round.
-- Attributes for the look: `Health`, `Energy`, `Wins`, `Guard`, `Down`, `Cheer`, `Robot`, `PowerAt`, `Duel`; `Drivable` marks the one that has the prompt.
+- Attributes for the look: `Health`, `Energy`, `Wins`, `Guard`, `Down`, `Cheer`, `Robot`, `PowerAt`, `Side` (-1 or 1, its corner), `Who` (the name of the player in it).
+- While the power loads, the letters on its button shake one by one and the seconds count down (owner's wish, 2026-12-25): `Letters`, with a kick
+  whenever the number changes. How strong it is, is at the top of `Buttons` and `Letters`; with reduced motion it hardly shakes.
 - Thrown against the wall or a cover faster than `SLAM`, a mech loses a little health and is pushed back.
 - Below 35% health it smokes. Knocked out: on its knees, all lights off, the winner lifts its drill.
 - The brain plans `shoot`, `rush`, `back` or `hide`: after a shot, when it is hurt or out of shield energy it goes behind a cover near it, about once a round. When its enemy
   hides, it goes around, or shoots the cover to pieces. It chooses its aiming mistake once for each shot. When that changed with every thought, the barrel
   never settled and it hardly ever fired.
 - Duels last 32 to 55 s a round, and every round is another pair.
-- Balance (2026-12-25, in the arena, 300 fights a pair): Frost wins 50%, Magma 51%, Volt 49%, Colossus 50%; no pair is worse than 43 to 57. Goal after a
-  change: every robot 45 to 55%, every pair 35 to 65. With 300 fights a result can be 3% off. It measures the computer, not players.
+- Balance (2026-12-25, in the arena, 800 fights a pair): Frost wins 48%, Magma 52%, Volt 48%, Colossus 51%; no pair is worse than 41 to 59. Goal after a
+  change: every robot 45 to 55%, every pair 35 to 65. With 300 fights a result can be 6% off (Volt against Colossus gave 57 and 71), so decide with 700
+  or more. It measures the computer, not players.
+
+## Who fights whom
+
+- One arena, two corners. `MechMode`: `off`, `solo` (a player and the computer), `versus` (two players) or `duel` (the computer has both).
+- Alone, a player chooses the enemy and the level. The next player who chooses a robot takes the place of the computer at once ("New challenger").
+  Everybody after that waits in the line.
+- Between players the first with 2 won rounds wins the match. The winner stays, the loser goes to the end of the line, the first of the line comes in.
+  With nobody in the line the two fight again. Against the computer the rounds go on until the player leaves.
+- Who leaves, dies, disconnects or presses nothing for 40 s against a player (`AWAY`) makes room: the first of the line comes in, or else the computer.
+- Every round starts in the corners with a countdown of 3 s. `MechStart` is the time of the start by the clock of the server, so everybody sees the same.
+- More attributes on `ReplicatedStorage`: `MechTitle` (the words over the countdown), `MechLine` (how many wait), `MechLevel` (only solo). On a player:
+  `MechPlace`, the place in the line. The RemoteEvent `MechNote` writes a line on the screen of one player.
+- Which button is there when: `places` in `Commands`. The own mech is always on the left of the bars.
+- `Watch` starts by itself for whoever comes into the line, and with T for everybody on foot.
+- Levels, share of won fights against Normal (all 16 pairs): Easy 10%, Normal 51%, Hard 71%, Extreme 87%. Same robots, same rules, only smarter: it reacts
+  faster, blocks more, aims better and rests less.
+- **A blow is judged as the one who is hit saw it** (`Fighter.meet`): it waits as long as the news of that driver need to the server, at most
+  0.2 s. Without it a player with a slow connection could block nothing. Against the computer nothing waits.
+- With the same time for both, the order in which the two mechs are updated is drawn by lot every frame.
 
 ## The arena
 
@@ -143,10 +167,11 @@ hangar use clones, so choosing a robot takes no time.
 
 ## How a robot is chosen
 
-- The screen opens by itself once, when the player is really there (`Presence`), and with G on foot. A and D robot, W and S enemy, Enter
-  fights, X closes, dragging turns the robot.
-- The client asks with the RemoteFunction `MechChoose(mine, enemy or nil)`; the server checks both ids, waits 2 s between choices and says
-  no while somebody drives. Then it puts both in their corners and the player inside.
+- The screen opens by itself once, when the player is really there (`Presence`), and with G on foot. A and D robot, W and S enemy, Q and E level,
+  Enter fights, X closes, dragging turns the robot. While others fight, their names stand in the place of enemy and level, and the big button says
+  CHALLENGE! or JOIN THE LINE.
+- The client asks with the RemoteFunction `MechChoose(mine, enemy or nil, level)`; the server checks all three and waits 2 s between choices. The answer
+  is `true, "fight"`, `true, "line"` or `false` and why.
 - The hangar has the daylight of the saved place, and its own lamps are weak: with more the armour lost its own colours. Lamps alone are not
   enough: in low quality, also in the first seconds of a Play, Roblox does not draw them, and the robot was nearly black in the evening light.
 - `Stage.warm` keeps one hidden copy of every robot behind the back wall. A client loads our meshes only when it draws them, and without
@@ -195,11 +220,15 @@ hangar use clones, so choosing a robot takes no time.
    V (come here), G (choose robots), B (both mechs fight by themselves).
 5. After a change in Motion, Pilot, Shot or Fight, from the command bar in Edit; it must say PASS:
    `print(require(game.ReplicatedStorage.Shared:Clone().Demo.Check)())` (all robots; with an id only that one). The line `ring` throws and drives each robot around between the covers.
-   After a change in Robots, Fight, Fighter or Brain also `print(require(game.ServerScriptService.MechServer:Clone().Balance)(300))`, 9 s.
+   After a change in Robots, Fight, Fighter or Brain also `print(require(game.ServerScriptService.MechServer:Clone().Balance)(300))`, 9 s; with a level
+   as the second argument, `(30, "Hard")`, it measures that level against Normal. After a change in Match: `require(... .MatchCheck)()`.
 
 6. Sound: wire an `AudioAnalyzer` to `MechListener` on the camera, one to its limiter, and read `PeakLevel`. In a fight the listener reaches 2
    to 3.5 and the limiter gives 0.89. How long the silence at the start of a sound is, and how loud it gets, `AudioPlayer:GetWaveformAsync` says, also in
    Edit. A playing `AudioPlayer` proves nothing: ours all played while nobody could hear them.
+
+7. Several players, from Edit: `game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(2, "x")` opens a server and two clients, each about 2 GB
+   of memory. For a slow connection set `settings().Network` in the window of that client only, and put it back afterwards.
 
 Tried in Studio with one player, keyboard: duels, a driven fight with all weapons, knocked out while driving, getting out and dying in the
 middle of a fight, taking over during a duel, 400 nonsense messages, a punch command every frame (4 punches in 6 s). 60 frames per second
@@ -211,5 +240,10 @@ In the arena (2026-12-25): a driven fight with the back to the wall, a dash into
 getting out at the wall, nonsense commands, the choice screen in low quality. A mech thrown against the wall by
 the hammer lost 3 more health; in duels one waited 6.7 s behind a cover. 60 frames per second in 140 s of duels, 0.8% of the frames over
 22 ms, not together with hits or breaking covers. The listener reached 2, the limiter gave 0.89.
-Not tried: touch and gamepad in a fight and on the choice screen (no phone tests, the owner's wish), several players, a published game. "Allow Mesh / Image APIs"
+With three real clients (2026-12-25), played by scripts through real keys and the mouse: a challenge in the middle of a solo fight, a match to 2, the winner
+stays and the loser waits and watches, leaving in the fight and in the countdown, 40 s without a key, a lost connection, nonsense sent to `MechChoose`.
+One client with 200 ms of ping: a shield raised 0.06 to 0.12 s before the punch stopped it 5 of 5 times, one raised 0.09 s after it 0 of 3 times. With jitter and
+0.5% loss on top, two small jerks back in 871 frames, none on the screen of the other player.
+Not tried: touch and gamepad in a fight and on the choice screen (no phone tests, the owner's wish), more than three players, two people who really play against
+each other, a published game. "Allow Mesh / Image APIs"
 is on in "Robot Fight"; a place where it is off builds no robot.

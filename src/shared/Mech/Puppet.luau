@@ -218,6 +218,7 @@ function Puppet.attach(model: Model): () -> ()
 			-- The same rule as on the server, without waiting for it.
 			local energy = model:GetAttribute("Energy") :: number
 			guard = Helm.guard
+				and not Helm.held()
 				and not (down or punch or power or shot)
 				and pilot.stun <= 0
 				and energy > (if guard then 0 else Fight.ENERGY_LEAST)

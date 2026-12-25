@@ -48,6 +48,8 @@ here (not only in the local memory) and commit.
 - Four robots to choose from (owner's wish, 2026-12-25), each with its own look, punch, shot and power, and fair against each other. Names,
   picked by Claude, the owner can change them: "Frost Breaker" (blue and orange, drill), "Magma Breaker" (crimson and black, lava claw),
   "Volt Reaper" (white and violet, thin and fast, blades), "Iron Colossus" (army green and brass, huge, hammer).
+- The player can choose how hard the computer is (owner, 2026-12-25): Easy, Normal, Hard, Extreme.
+- While the power (R) loads, the letters on its button shake and the seconds count down (owner, 2026-12-25).
 - The look, confirmed by the owner (2026-12-24): dark blue and orange armour, ice blue lights, the right arm opens into a
   giant drill or cannon.
 - Frost Breaker's own marks, kept until the owner says otherwise: a snowflake reactor in the chest, a drill for a hand, a snow plough blade on the left shoulder,
@@ -61,7 +63,8 @@ here (not only in the local memory) and commit.
   against an enemy mech: punch, shield, cannon, health, knockout (level: high).
   6. four robots to choose from, with their own colours, looks, powers and punches (level: high).
   7. the arena: walls, covers that break, audience, lights, screens and their sounds (level: high).
-  All seven are done (2026-12-25); the owner still has to listen to the sounds and fight in them.
+  8. player against player: matches, a line, watching, levels of the computer, fair hits on slow connections (level: xhigh).
+  All eight are done (2026-12-25); the owner still has to listen to the sounds and fight in them.
 
 ## Tools and safety
 

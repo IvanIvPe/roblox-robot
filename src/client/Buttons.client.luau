@@ -11,6 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Commands = require(Shared:WaitForChild("Demo"):WaitForChild("Commands"))
 local Helm = require(Shared:WaitForChild("Mech"):WaitForChild("Helm"))
+local Letters = require(script.Parent:WaitForChild("Letters"))
 local Robots = require(Shared:WaitForChild("Mech"):WaitForChild("Robots"))
 local TAG = (require(Shared:WaitForChild("Mech")) :: any).TAG
 local remote = ReplicatedStorage:WaitForChild("MechCommand") :: RemoteEvent
@@ -18,6 +19,11 @@ local remote = ReplicatedStorage:WaitForChild("MechCommand") :: RemoteEvent
 local NAVY, ICE, SNOW = Color3.fromRGB(20, 28, 58), Color3.fromRGB(70, 205, 245), Color3.fromRGB(235, 245, 255)
 
 local HEIGHT, GAP = 44, 6
+local SIZE, FONT = 17, Font.fromEnum(Enum.Font.GothamBold)
+
+-- While the power loads, the letters on its button shake (owner's wish): a little all the time, KICK stronger whenever the
+-- number changes, and FIRED stronger when it was just used. A kick is over after about KICK_TIME seconds.
+local KICK, FIRED, KICK_TIME = 1.5, 3, 0.35
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "MechButtons"
@@ -68,21 +74,20 @@ local function aimPoint(): Vector3
 	end
 	local ray = camera:ViewportPointToRay(point.X, point.Y)
 	local params = RaycastParams.new()
-	local character = Players.LocalPlayer.Character
-	params.FilterDescendantsInstances = if character then { character } else {}
+	params.FilterDescendantsInstances = Helm.people()
 	local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
 	return if hit then hit.Position else ray.Origin + ray.Direction * 200
 end
 
-for i, command in Commands do
+for i, command in Commands.list do
 	local button = Instance.new("TextButton")
 	button.Name = command.name
 	button.LayoutOrder = i
 	button.BackgroundColor3 = NAVY
 	button.BackgroundTransparency = 0.15
 	button.TextColor3 = SNOW
-	button.TextSize = 17
-	button.FontFace = Font.fromEnum(Enum.Font.GothamBold)
+	button.TextSize = SIZE
+	button.FontFace = FONT
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 10)
 	corner.Parent = button
@@ -112,9 +117,10 @@ for i, command in Commands do
 		action.StateChanged:Connect(function(pressed)
 			Helm.guard = pressed == true
 		end)
-	elseif command.chooses then
+	elseif command.fires then
+		local event = (Helm :: any)[command.fires] :: BindableEvent
 		action.Pressed:Connect(function()
-			Helm.choose:Fire()
+			event:Fire()
 		end)
 	else
 		local aims = command.name == "Fire" or command.name == "Attack" or command.name == "Power"
@@ -126,14 +132,15 @@ for i, command in Commands do
 	actions[command.name] = action
 end
 
+-- The mech this player drives, or else the one that players on foot give orders to.
 local model: Instance?
--- What is written on the buttons.
-local names: { [string]: string } = {}
+-- What is written on the button of the power: when it is ready, and before the seconds when it is not.
+local ready, loading = "", ""
 
 -- One column on the right edge; with touch two columns at the top, or they would lie on the jump button of a small phone.
 local function arrange(touch: boolean, count: number)
 	local columns = if touch then 2 else 1
-	local width = if touch then 132 else 176
+	local width = if touch then 132 else 190
 	local rows = math.ceil(count / columns)
 	grid.FillDirectionMaxCells = columns
 	grid.CellSize = UDim2.fromOffset(width, HEIGHT)
@@ -144,20 +151,28 @@ end
 
 -- The power of the robot is not ready before this time.
 local powerAt = 0
+local wasWatching = false
 
 local function refresh()
 	local input = UserInputService.PreferredInput
-	local driver = model and model:GetAttribute("Driver")
-	local mine = driver == Players.LocalPlayer.UserId
-	local duel = model and model:GetAttribute("Duel") == true
+	local mine = model ~= nil and model:GetAttribute("Driver") == Players.LocalPlayer.UserId
+	local mode = ReplicatedStorage:GetAttribute("MechMode") :: string?
+	local place = Commands.placeOf(mode, mine, Players.LocalPlayer:GetAttribute("MechPlace") ~= nil)
+	wasWatching = Helm.watching
 	local count = 0
-	for _, command in Commands do
-		local on = command.on and model and model:GetAttribute(command.state or command.name) == true
-		local text = if on then command.on :: string else command.text
+	for _, command in Commands.list do
+		local on = if command.name == "Duel"
+			then mode == "duel"
+			elseif command.name == "Watch" then Helm.watching
+			else model ~= nil and model:GetAttribute(command.state or command.name) == true
+		local text = if on and command.on then command.on else command.text
 		-- Punch and power have the names of this robot.
 		if model and not on and (command.name == "Attack" or command.name == "Power") then
 			local robot = Robots.of(model)
 			text = if command.name == "Attack" then robot.punch.name else robot.power.name
+		end
+		if command.name == "Power" then
+			loading = text
 		end
 		if input == Enum.PreferredInput.KeyboardAndMouse then
 			local key = if mine and command.inside == Enum.KeyCode.MouseLeftButton
@@ -166,12 +181,12 @@ local function refresh()
 				else UserInputService:GetStringForKeyCode(command.key)
 			text ..= `  [{key}]`
 		end
-		names[command.name] = text
-		buttons[command.name].Text = text
-		-- While somebody else drives there is nothing to press, and in a duel only its end.
-		local usable = if mine
-			then command.seat ~= "outside"
-			else not driver and command.seat ~= "inside" and (not duel or command.name == "Duel")
+		if command.name == "Power" then
+			ready = text
+		else
+			buttons[command.name].Text = text
+		end
+		local usable = command.places[place] == true
 		buttons[command.name].Visible = usable
 		actions[command.name].Enabled = usable
 		count += if usable then 1 else 0
@@ -186,34 +201,65 @@ local function refresh()
 	context.Enabled = not Helm.choosing
 end
 
--- Counts down on the button of the power.
+local letters = Letters.new(buttons.Power, SIZE, FONT)
+local edge = buttons.Power:FindFirstChildWhichIsA("UIStroke") :: UIStroke
+-- The seconds on the button, and when and how strongly the letters were kicked.
+local shown, kickedAt, kick = 0, 0, 0
+
+-- Counts down on the button of the power, with letters that shake.
 local function countDown()
 	local button = buttons.Power
-	if Helm.choosing == gui.Enabled then
+	if Helm.choosing == gui.Enabled or Helm.watching ~= wasWatching then
 		refresh()
 	end
 	if not button.Visible then
 		return
 	end
 	local left = powerAt - workspace:GetServerTimeNow()
-	button.Text = if left > 0 then `{names.Power}  {math.ceil(left)}` else names.Power
-	button.TextTransparency = if left > 0 then 0.5 else 0
+	local seconds = math.max(math.ceil(left), 0)
+	local clock = os.clock()
+	if seconds ~= shown then
+		-- More seconds than before: the power was just used.
+		kickedAt, kick = clock, if seconds > shown then FIRED else KICK
+		shown = seconds
+	end
+	local rest = math.max(1 - (clock - kickedAt) / KICK_TIME, 0)
+	if seconds > 0 then
+		button.Text = ""
+		local number = #loading + 2
+		letters.write(`{loading}  {seconds}`, function(place)
+			if place > number then
+				return ICE, 0
+			end
+			return SNOW, 0.35
+		end)
+		letters.shake(1 + kick * rest * rest)
+		edge.Color = ICE:Lerp(NAVY, 0.55)
+	else
+		letters.hide()
+		button.Text = ready
+		-- A flash when it is ready again.
+		edge.Color = ICE:Lerp(Color3.new(1, 1, 1), rest)
+	end
 end
 
 local function follow(mech: Instance)
-	if not mech:GetAttribute("Drivable") then
-		return
-	end
-	model = mech
-	mech.AttributeChanged:Connect(function()
+	local function find()
+		local mine = mech:GetAttribute("Driver") == Players.LocalPlayer.UserId
+		if mine or mech:GetAttribute("Side") == -1 and not Helm.model then
+			model = mech
+		end
 		if model == mech then
 			refresh()
 		end
-	end)
-	refresh()
+	end
+	mech.AttributeChanged:Connect(find)
+	find()
 end
 
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
+ReplicatedStorage:GetAttributeChangedSignal("MechMode"):Connect(refresh)
+Players.LocalPlayer:GetAttributeChangedSignal("MechPlace"):Connect(refresh)
 CollectionService:GetInstanceAddedSignal(TAG):Connect(follow)
 for _, mech in CollectionService:GetTagged(TAG) do
 	follow(mech)

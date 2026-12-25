@@ -1,6 +1,6 @@
 --!strict
--- The health, the shield and the power of both mechs at the top of the screen while they fight, and the words of the round
--- in the middle.
+-- The health, the shield and the power of both mechs at the top of the screen while they fight, the countdown and the words
+-- of the round in the middle, and the place in the line. Whoever drives has the own mech on the left.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -12,12 +12,18 @@ local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
 local Fight = require(Mech:WaitForChild("Fight"))
 local Helm = require(Mech:WaitForChild("Helm"))
 local Robots = require(Mech:WaitForChild("Robots"))
+local Sounds = require(Mech:WaitForChild("Sounds"))
 local TAG = (require(Mech) :: any).TAG
 
 local INK, SNOW = Color3.fromRGB(13, 17, 34), Color3.fromRGB(240, 247, 255)
 local GHOST, EMPTY = Color3.fromRGB(255, 236, 190), Color3.fromRGB(255, 70, 60)
 local FROST, FIRE = Color3.fromRGB(150, 230, 255), Color3.fromRGB(255, 150, 60)
 local WIDTH, MIDDLE = 300, 64
+-- Seconds from the knockout until the winner is named.
+local NAMED = 2.2
+
+local player = Players.LocalPlayer
+local tick = Sounds.around("Tick")
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "MechFightHud"
@@ -56,12 +62,31 @@ score.Size = UDim2.fromOffset(MIDDLE, 26)
 local words = text(gui, 72, Enum.TextXAlignment.Center)
 words.AnchorPoint = Vector2.one / 2
 words.Position = UDim2.fromScale(0.5, 0.3)
-words.Size = UDim2.new(1, 0, 0, 90)
+words.Size = UDim2.new(0.8, 0, 0, 90)
+-- Names of players can be long.
+words.TextScaled = true
+local most = Instance.new("UITextSizeConstraint")
+most.MaxTextSize = 72
+most.Parent = words
 words.TextTransparency = 1
 local wordsScale = Instance.new("UIScale")
 wordsScale.Parent = words
 local wordsLine = words:FindFirstChildOfClass("UIStroke") :: UIStroke
 wordsLine.Transparency = 1
+
+-- Over the big words: what this round or match is about.
+local title = text(gui, 26, Enum.TextXAlignment.Center)
+title.AnchorPoint = Vector2.new(0.5, 1)
+title.Position = UDim2.new(0.5, 0, 0.3, -50)
+title.Size = UDim2.new(0.9, 0, 0, 30)
+title.Text = ""
+-- Under the bars: the place in the line, or a note of the server for some seconds.
+local line = text(gui, 20, Enum.TextXAlignment.Center)
+line.AnchorPoint = Vector2.new(0.5, 0)
+line.Position = UDim2.new(0.5, 0, 0, 100)
+line.Size = UDim2.new(0.9, 0, 0, 24)
+line.Text = ""
+local note, noteUntil = "", 0
 
 type Side = {
 	model: Instance?,
@@ -93,6 +118,7 @@ local function side(way: number): Side
 
 	local name = text(holder, 16, if onLeft then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right)
 	name.Size = UDim2.new(1, 0, 0, 20)
+	name.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local function box(y: number, height: number, inset: number): Frame
 		local back = Instance.new("Frame")
@@ -166,48 +192,106 @@ local function number(model: Instance, name: string): number
 	return (model:GetAttribute(name) :: number?) or 0
 end
 
-local function follow(model: Instance)
-	local place = if model:GetAttribute("Drivable") then left else right
+-- The newest mech of each side of the arena.
+local known: { [number]: Instance } = {}
+
+-- The player in it, or else the robot.
+local function nameOf(model: Instance): string
+	return (model:GetAttribute("Who") :: string?) or string.upper(Robots.of(model).name)
+end
+
+local function show(place: Side, model: Instance)
 	local robot = Robots.of(model)
+	local level = ReplicatedStorage:GetAttribute("MechLevel")
+	place.name.Text = nameOf(model) .. (if level and not model:GetAttribute("Driver") then `  -  {level}` else "")
+	if place.model == model then
+		return
+	end
 	place.model = model
-	place.name.Text = string.upper(robot.name)
 	place.bar.BackgroundColor3 = robot.bar
 	place.energy.BackgroundColor3 = SNOW
 	place.special.Text = string.upper(robot.power.name)
 	place.cooldown.BackgroundColor3 = robot.glow
 	place.health, place.late, place.power = 1, 1, 1
-	model:GetAttributeChangedSignal("Down"):Connect(function()
-		if model:GetAttribute("Down") then
-			if place.model ~= model then
-				return
-			end
-			local winner = if place == left then right.model else left.model
-			say("K.O.", EMPTY, 1.6)
-			task.delay(2.2, function()
-				if winner and model:GetAttribute("Down") then
-					local best = Robots.of(winner)
-					say(`{string.upper(best.name)} WINS`, best.bar, 2.6)
-				end
-			end)
-		end
-	end)
 end
 
-local function refresh()
-	local state = ReplicatedStorage:GetAttribute("MechFight")
-	gui.Enabled = (state == "on" or state == "over") and not Helm.choosing
-	if state == "on" then
-		say("FIGHT!", SNOW, 1)
+local function arrange()
+	local first, second = known[-1], known[1]
+	local flipped = second ~= nil and second:GetAttribute("Driver") == player.UserId
+	if first then
+		show(if flipped then right else left, first)
+	end
+	if second then
+		show(if flipped then left else right, second)
 	end
 end
 
+local function follow(model: Instance)
+	local own = model:GetAttribute("Side") :: number
+	known[own] = model
+	arrange()
+	model:GetAttributeChangedSignal("Driver"):Connect(arrange)
+	model:GetAttributeChangedSignal("Down"):Connect(function()
+		local winner = known[-own]
+		if known[own] ~= model or not model:GetAttribute("Down") then
+			return
+		end
+		say("K.O.", EMPTY, 1.6)
+		task.delay(NAMED, function()
+			if winner and winner == known[-own] and model:GetAttribute("Down") then
+				say(`{nameOf(winner)} WINS`, Robots.of(winner).bar, 2.6)
+				title.Text = (ReplicatedStorage:GetAttribute("MechTitle") :: string?) or ""
+			end
+		end)
+	end)
+end
+
+-- 3, 2, 1, FIGHT! by the clock of the server, so that everybody starts at the same moment.
+local start, last = 0, 0
+local function countDown(now: number)
+	local new = (ReplicatedStorage:GetAttribute("MechStart") :: number?) or 0
+	if new ~= start then
+		start, last = new, math.huge
+	end
+	local seconds = math.max(math.ceil(start - now), 0)
+	if seconds == last then
+		return
+	end
+	last = seconds
+	if seconds > 0 then
+		say(tostring(seconds), SNOW, 0.6)
+		title.Text = (ReplicatedStorage:GetAttribute("MechTitle") :: string?) or ""
+		Sounds.play(tick)
+	else
+		title.Text = ""
+		-- Not for whoever comes in the middle of a round.
+		if now - start < 1.5 then
+			say("FIGHT!", SNOW, 1)
+		end
+	end
+end
+
+local ORDER = { "1st", "2nd", "3rd" }
+
 local function update(dt: number)
 	local state = ReplicatedStorage:GetAttribute("MechFight")
-	gui.Enabled = (state == "on" or state == "over") and not Helm.choosing
+	gui.Enabled = state ~= nil and state ~= "off" and not Helm.choosing
 	if not gui.Enabled then
 		return
 	end
 	local now = workspace:GetServerTimeNow()
+	if state ~= "over" then
+		countDown(now)
+	end
+	local waits = player:GetAttribute("MechPlace") :: number?
+	local noted = os.clock() < noteUntil
+	-- Both are written in the same place.
+	title.Visible = not noted
+	line.Text = if noted
+		then note
+		elseif title.Text ~= "" then ""
+		elseif waits then `You are {ORDER[waits] or `{waits}th`} in the line. The winner of this match stays.`
+		else ""
 	local camera = workspace.CurrentCamera
 	scale.Scale = math.min(camera.ViewportSize.X * 0.5 / (2 * WIDTH + MIDDLE), 1)
 	for _, place in { left, right } do
@@ -257,7 +341,9 @@ CollectionService:GetInstanceAddedSignal(TAG):Connect(follow)
 for _, model in CollectionService:GetTagged(TAG) do
 	follow(model)
 end
-ReplicatedStorage:GetAttributeChangedSignal("MechFight"):Connect(refresh)
-refresh()
+ReplicatedStorage:GetAttributeChangedSignal("MechLevel"):Connect(arrange);
+(ReplicatedStorage:WaitForChild("MechNote") :: RemoteEvent).OnClientEvent:Connect(function(message: string)
+	note, noteUntil = message, os.clock() + 5
+end)
 RunService.PreRender:Connect(update)
-gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+gui.Parent = player:WaitForChild("PlayerGui")

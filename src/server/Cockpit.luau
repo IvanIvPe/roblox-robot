@@ -1,6 +1,7 @@
 --!strict
--- The place of the driver: a prompt at the feet of the mech, one driver at a time. The character of the driver waits
--- invisible above the mech, so that its name floats there, and gets out in front of it. `put` moves it to another mech.
+-- The place of the driver in one corner: a prompt at the feet of the mech, one driver at a time. The character of the driver
+-- waits invisible above the mech, so that its name floats there, and gets out in front of it. `put` moves it all, with the
+-- driver, to another mech. Who may drive is decided in Demo.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,13 +28,12 @@ type Data = {
 	driver: Player?,
 	restore: { () -> () },
 	rest: Rest,
-	entered: (player: Player) -> (),
-	left: () -> (),
+	gone: (player: Player) -> (),
 }
 export type Cockpit = typeof(setmetatable({} :: Data, Cockpit))
 
--- `entered` and `left` are called after the driver has changed.
-function Cockpit.new(rest: Rest, entered: (player: Player) -> (), left: () -> ()): Cockpit
+-- `wanted`: a player stands there and wants to drive. `gone`: the driver is dead or has left the game, but still sits here.
+function Cockpit.new(rest: Rest, wanted: (player: Player) -> (), gone: (player: Player) -> ()): Cockpit
 	local seat = Instance.new("Part")
 	seat.Name = "Seat"
 	seat.Anchored = true
@@ -41,7 +41,6 @@ function Cockpit.new(rest: Rest, entered: (player: Player) -> (), left: () -> ()
 	seat.Transparency = 1
 	seat.Size = Vector3.one
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Drive"
 	prompt.MaxActivationDistance = REACH
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = seat
@@ -55,33 +54,52 @@ function Cockpit.new(rest: Rest, entered: (player: Player) -> (), left: () -> ()
 			driver = nil :: Player?,
 			restore = {},
 			rest = rest,
-			entered = entered,
-			left = left,
+			gone = gone,
 		} :: Data,
 		Cockpit
 	)
 	prompt.Triggered:Connect(function(player)
-		self:enter(player)
-	end)
-	Players.PlayerRemoving:Connect(function(player)
-		if self.driver == player then
-			self:leave()
+		local character = player.Character
+		local root = character and character.PrimaryPart
+		if prompt.Enabled and root and ((root.Position - seat.Position) * FLAT).Magnitude <= FARTHEST then
+			wanted(player)
 		end
 	end)
 	return self
 end
 
--- Into another mech, which stands on `root`. Whoever sat in the old one gets out first.
-function Cockpit.put(self: Cockpit, model: Model, root: CFrame, robot: Robots.Robot)
-	self:leave()
-	if self.model then
-		self.model:SetAttribute("Drivable", nil)
+-- Whether a player could get in anywhere now.
+function Cockpit.fit(player: Player): boolean
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	return player:IsDescendantOf(Players)
+		and humanoid ~= nil
+		and humanoid.RootPart ~= nil
+		and humanoid.Health > 0
+		and (character :: Model):IsDescendantOf(workspace)
+end
+
+-- What the prompt says, or nil for no prompt.
+function Cockpit.offer(self: Cockpit, text: string?)
+	self.prompt.Enabled = text ~= nil
+	self.prompt.ActionText = text or ""
+end
+
+local function mark(self: Cockpit)
+	local model, driver = self.model, self.driver
+	if model then
+		model:SetAttribute("Who", if driver then driver.DisplayName else nil)
+		model:SetAttribute("Driver", if driver then driver.UserId else nil)
 	end
+end
+
+-- Into another mech, which stands on `root`.
+function Cockpit.put(self: Cockpit, model: Model, root: CFrame, robot: Robots.Robot)
 	self.model = model
 	self.prompt.ObjectText, self.size = robot.name, robot.scale
 	self.seat.CFrame = root + Vector3.yAxis * 5
 	self.seat.Parent = model
-	model:SetAttribute("Drivable", true)
+	mark(self)
 end
 
 -- Makes a character invisible; what it does is undone by the functions in `restore`.
@@ -119,41 +137,32 @@ local function hide(character: Model, restore: { () -> () })
 	end)
 end
 
--- `anywhere`: the player has chosen this mech on the screen and need not stand beside it.
-function Cockpit.enter(self: Cockpit, player: Player, anywhere: boolean?): boolean
-	local model = self.model
-	local character = player.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local root = humanoid and humanoid.RootPart
-	if self.driver or not model or not character or not humanoid or not root or humanoid.Health <= 0 then
-		return false
-	end
-	if not anywhere and ((root.Position - self.seat.Position) * FLAT).Magnitude > FARTHEST then
-		return false
-	end
+-- From wherever the player is. They must be `fit`.
+function Cockpit.enter(self: Cockpit, player: Player)
+	self:leave()
+	local character = player.Character :: Model
+	local humanoid = character:FindFirstChildOfClass("Humanoid") :: Humanoid
+	local root = humanoid.RootPart :: BasePart
 
 	self.driver = player
-	self.prompt.Enabled = false
-	model:SetAttribute("Driver", player.UserId)
+	mark(self)
 	humanoid:UnequipTools()
 	hide(character, self.restore)
 	root.Anchored = true
 	player.ReplicationFocus = self.seat
-	local function goneCheck()
+	local function check()
 		if self.driver == player then
-			self:leave()
+			self.gone(player)
 		end
 	end
-	local died = humanoid.Died:Connect(goneCheck)
-	local removed = player.CharacterRemoving:Connect(goneCheck)
+	local died = humanoid.Died:Connect(check)
+	local removed = player.CharacterRemoving:Connect(check)
 	table.insert(self.restore, function()
 		died:Disconnect()
 		removed:Disconnect()
 		player.ReplicationFocus = nil
 		root.Anchored = false
 	end)
-	self.entered(player)
-	return true
 end
 
 function Cockpit.leave(self: Cockpit)
@@ -162,9 +171,7 @@ function Cockpit.leave(self: Cockpit)
 		return
 	end
 	self.driver = nil
-	if self.model then
-		self.model:SetAttribute("Driver", nil)
-	end
+	mark(self)
 
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -183,8 +190,6 @@ function Cockpit.leave(self: Cockpit)
 		undo()
 	end
 	table.clear(self.restore)
-	self.prompt.Enabled = true
-	self.left()
 end
 
 -- Follows the mech, which stands on `root`.
