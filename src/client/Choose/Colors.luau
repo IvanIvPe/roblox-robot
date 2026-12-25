@@ -44,6 +44,8 @@ type Data = {
 	need: TextLabel,
 	call: TextLabel,
 	key: string,
+	-- On the button that unlocks.
+	buy: string,
 	-- What `show` was called with last.
 	save: Points.Save?,
 	robot: string,
@@ -119,6 +121,7 @@ function Colors.new(parent: Frame, picked: (id: string) -> (), unlock: () -> ())
 			need = need,
 			call = call,
 			key = "",
+			buy = "",
 			save = nil,
 			robot = Robots.list[1].id,
 			paint = Paints.USUAL,
@@ -165,7 +168,9 @@ function Colors.show(self: Colors, save: Points.Save?, robot: string, paint: str
 	elseif entry.price then
 		on = save.Points >= entry.price
 		need = `{entry.price} POINTS`
-		call = if on then "UNLOCK" else `{entry.price - save.Points} TO GO`
+		call = if on
+			then (if self.buy ~= "" then `UNLOCK {self.buy}` else "UNLOCK")
+			else `{entry.price - save.Points} TO GO`
 	end
 	self.need.Text, self.call.Text = need, call
 	self.need.TextColor3 = if on then Draw.INK else Draw.MIST
@@ -173,9 +178,9 @@ function Colors.show(self: Colors, save: Points.Save?, robot: string, paint: str
 	self.line.Color = if on then Draw.SNOW else Draw.EMPTY
 end
 
--- The key for the next paint, written beside the name; nothing on touch.
-function Colors.hint(self: Colors, key: string)
-	self.key = key
+-- The keys for the next paint, written beside the name, and for unlocking it; nothing on touch.
+function Colors.hint(self: Colors, key: string, buy: string)
+	self.key, self.buy = key, buy
 	self:show(self.save, self.robot, self.paint)
 end
 

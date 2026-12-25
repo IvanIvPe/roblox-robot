@@ -1,8 +1,7 @@
 --!strict
--- The demo's buttons on the right edge, with keys and a gamepad.
+-- The buttons on the right edge, with keys and a gamepad. In the training only those that were learned already.
 
 local CollectionService = game:GetService("CollectionService")
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -11,14 +10,18 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Commands = require(Shared:WaitForChild("Demo"):WaitForChild("Commands"))
 local Helm = require(Shared:WaitForChild("Mech"):WaitForChild("Helm"))
+local Keys = require(script.Parent:WaitForChild("Keys"))
+local Lessons = require(Shared:WaitForChild("Mech"):WaitForChild("Lessons"))
 local Letters = require(script.Parent:WaitForChild("Letters"))
 local Mine = require(script.Parent:WaitForChild("Mine"))
-local Points = require(Shared:WaitForChild("Mech"):WaitForChild("Points"))
 local Robots = require(Shared:WaitForChild("Mech"):WaitForChild("Robots"))
 local TAG = (require(Shared:WaitForChild("Mech")) :: any).TAG
 local remote = ReplicatedStorage:WaitForChild("MechCommand") :: RemoteEvent
 
 local NAVY, ICE, SNOW = Color3.fromRGB(20, 28, 58), Color3.fromRGB(70, 205, 245), Color3.fromRGB(235, 245, 255)
+
+-- Around the button that the training asks for.
+local GOLD, PULSE = Color3.fromRGB(255, 208, 70), 7
 
 local HEIGHT, GAP = 44, 6
 local SIZE, FONT = 17, Font.fromEnum(Enum.Font.GothamBold)
@@ -54,31 +57,9 @@ local function bind(action: InputAction, key: Enum.KeyCode)
 	binding.Parent = action
 end
 
-local function isOver(area: GuiObject, point: Vector2): boolean
-	local low = area.AbsolutePosition
-	local high = low + area.AbsoluteSize
-	return point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y
-end
-
--- What the player points at: with a mouse the place under it, otherwise (or when it is on our buttons) the middle of the
--- screen. Only a wish: the server decides where the cannon can shoot.
-local function aimPoint(): Vector3
-	if Helm.model and Helm.aim then
-		return Helm.aim
-	end
-	local camera = workspace.CurrentCamera
-	local point = camera.ViewportSize / 2
-	if UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
-		local mouse = UserInputService:GetMouseLocation()
-		if not isOver(list, mouse - GuiService:GetGuiInset()) then
-			point = mouse
-		end
-	end
-	local ray = camera:ViewportPointToRay(point.X, point.Y)
-	local params = RaycastParams.new()
-	params.FilterDescendantsInstances = Helm.people()
-	local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
-	return if hit then hit.Position else ray.Origin + ray.Direction * 200
+-- What the player points at. Only a wish: the server decides where the cannon can shoot.
+local function aimPoint(): Vector3?
+	return if Helm.model then Helm.aim else nil
 end
 
 for i, command in Commands.list do
@@ -125,7 +106,7 @@ for i, command in Commands.list do
 			event:Fire()
 		end)
 	else
-		local aims = command.name == "Fire" or command.name == "Attack" or command.name == "Power"
+		local aims = command.name == "Attack" or command.name == "Power"
 		action.Pressed:Connect(function()
 			remote:FireServer(command.name, if aims then aimPoint() else nil)
 		end)
@@ -134,7 +115,7 @@ for i, command in Commands.list do
 	actions[command.name] = action
 end
 
--- The mech this player drives, or else the one that players on foot give orders to.
+-- The mech this player drives, or else the first one.
 local model: Instance?
 -- What is written on the button of the power: when it is ready, and before the seconds when it is not.
 local ready, loading = "", ""
@@ -151,28 +132,22 @@ local function arrange(touch: boolean, count: number)
 	list.Position = if touch then UDim2.new(1, -16, 0, 8) else UDim2.new(1, -16, 0.42, 0)
 end
 
--- Whether the player has enough points for the next paint of the robot they fought with last.
-local function newColor(): boolean
-	local save = Mine.save
-	local goal = if save and Robots.byId[save.Robot] then Points.goal(save, save.Robot) else nil
-	return goal ~= nil and not goal.wins and goal.missing == 0
-end
-
 -- The power of the robot is not ready before this time.
 local powerAt = 0
 local wasWatching = false
 
 local function refresh()
-	local input = UserInputService.PreferredInput
 	local mine = model ~= nil and model:GetAttribute("Driver") == Players.LocalPlayer.UserId
 	local mode = ReplicatedStorage:GetAttribute("MechMode") :: string?
 	local place = Commands.placeOf(mode, mine, Players.LocalPlayer:GetAttribute("MechPlace") ~= nil)
 	wasWatching = Helm.watching
+	-- Against a player everything works from the first second.
+	local step = Players.LocalPlayer:GetAttribute("MechLesson") :: string?
+	local hides = if ReplicatedStorage:GetAttribute("MechFight") == "lesson" then step else nil
 	local count = 0
 	for _, command in Commands.list do
-		local on = if command.name == "Duel"
-			then mode == "duel"
-			elseif command.name == "Watch" then Helm.watching
+		local on = if command.name == "Watch"
+			then Helm.watching
 			else model ~= nil and model:GetAttribute(command.state or command.name) == true
 		local text = if on and command.on then command.on else command.text
 		-- Punch and power have the names of this robot.
@@ -182,15 +157,11 @@ local function refresh()
 		end
 		if command.name == "Power" then
 			loading = text
-		elseif command.name == "Choose" and newColor() then
+		elseif command.name == "Choose" and Mine.canUnlock() then
 			text = "New color!"
 		end
-		if input == Enum.PreferredInput.KeyboardAndMouse then
-			local key = if mine and command.inside == Enum.KeyCode.MouseLeftButton
-				then "Click"
-				elseif mine and command.inside == Enum.KeyCode.MouseRightButton then "Right click"
-				else UserInputService:GetStringForKeyCode(command.key)
-			text ..= `  [{key}]`
+		if UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
+			text ..= `  [{Keys.of(command, mine)}]`
 		end
 		if command.name == "Power" then
 			ready = text
@@ -198,6 +169,8 @@ local function refresh()
 			buttons[command.name].Text = text
 		end
 		local usable = command.places[place] == true
+			and (not command.needs or Players.LocalPlayer:GetAttribute(command.needs) ~= nil)
+			and (not hides or Lessons.shows(hides, command.name) and command.name ~= "Choose")
 		buttons[command.name].Visible = usable
 		actions[command.name].Enabled = usable
 		count += if usable then 1 else 0
@@ -205,7 +178,7 @@ local function refresh()
 	for binding, action in inside do
 		binding.Parent = if mine then action else nil
 	end
-	arrange(input == Enum.PreferredInput.Touch, math.max(count, 1))
+	arrange(UserInputService.PreferredInput == Enum.PreferredInput.Touch, math.max(count, 1))
 	powerAt = if model then (model:GetAttribute("PowerAt") :: number?) or 0 else 0
 	-- Nothing to press until the mech is built, and while the player chooses a robot.
 	gui.Enabled = model ~= nil and not Helm.choosing
@@ -217,12 +190,30 @@ local edge = buttons.Power:FindFirstChildWhichIsA("UIStroke") :: UIStroke
 -- The seconds on the button, and when and how strongly the letters were kicked.
 local shown, kickedAt, kick = 0, 0, 0
 
+-- The button that the training asks for.
+local asked: TextButton?
+local function glow()
+	local id = Players.LocalPlayer:GetAttribute("MechLesson") :: string?
+	local step = if id then Lessons.list[Lessons.index[id]] else nil
+	local new = if step and step.command then buttons[step.command] else nil
+	if asked and asked ~= new then
+		local line = asked:FindFirstChildWhichIsA("UIStroke") :: UIStroke
+		line.Color, line.Thickness = ICE, 2
+	end
+	asked = new
+	if new then
+		local line = new:FindFirstChildWhichIsA("UIStroke") :: UIStroke
+		line.Color, line.Thickness = GOLD, 3.5 + 1.5 * math.sin(os.clock() * PULSE)
+	end
+end
+
 -- Counts down on the button of the power, with letters that shake.
 local function countDown()
 	local button = buttons.Power
 	if Helm.choosing == gui.Enabled or Helm.watching ~= wasWatching then
 		refresh()
 	end
+	glow()
 	if not button.Visible then
 		return
 	end
@@ -270,7 +261,10 @@ end
 
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
 Mine.changed.Event:Connect(refresh)
-ReplicatedStorage:GetAttributeChangedSignal("MechMode"):Connect(refresh)
+for _, name in { "MechMode", "MechFight" } do
+	ReplicatedStorage:GetAttributeChangedSignal(name):Connect(refresh)
+end
+Players.LocalPlayer:GetAttributeChangedSignal("MechLesson"):Connect(refresh)
 Players.LocalPlayer:GetAttributeChangedSignal("MechPlace"):Connect(refresh)
 CollectionService:GetInstanceAddedSignal(TAG):Connect(follow)
 for _, mech in CollectionService:GetTagged(TAG) do

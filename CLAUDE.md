@@ -67,7 +67,10 @@ here (not only in the local memory) and commit.
   7. the arena: walls, covers that break, audience, lights, screens and their sounds (level: high).
   8. player against player: matches, a line, watching, levels of the computer, fair hits on slow connections (level: xhigh).
   9. progress: saved points and wins, paints to unlock, a leaderboard (level: high).
-  All nine are done (2026-12-25); the owner still has to listen to the sounds and fight in them.
+  10. getting ready for real players: a training in the first fight, no test buttons any more, a check of the real saving (level: high).
+  All ten are done (2026-12-25), except that the real data store was not tried: the owner has to switch on Studio API access.
+- Asked for by the owner on 2026-12-25, during phase 10: better sounds without the needless ones, better effects (sparks and all others), then pictures, a
+  video, a description and everything else that publishing needs. Publishing and uploading themselves need the owner's yes.
 
 ## Tools and safety
 

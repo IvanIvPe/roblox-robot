@@ -13,6 +13,7 @@ local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Keys = require(script.Parent:WaitForChild("Keys"))
 local Mine = require(script.Parent:WaitForChild("Mine"))
 local Panel = require(script:WaitForChild("Panel"))
 local Stage = require(script:WaitForChild("Stage"))
@@ -40,6 +41,8 @@ local SETTLES = 0.12
 local PRIORITY = 3000
 -- After the server said yes, the player sits in the robot within this time.
 local PATIENCE = 5
+-- And gets out of it within this one.
+local GETS_OUT = 3
 -- A paint that the player has is worn as soon as they have looked at it for this long.
 local WEARS = 0.3
 -- Radians for one screen width, and for a second with the thumbstick.
@@ -58,6 +61,8 @@ local chosen = Robots.list[1]
 -- On the robot now, also one that the player doesn't have yet.
 local paint = Paints.USUAL
 local changed = 0
+-- The first visit: only the robots to choose from, and the easiest enemy.
+local fresh = false
 -- Until the player has chosen something, the robot of the last time is shown.
 local touched = false
 -- Counts the changes of the paint.
@@ -73,6 +78,8 @@ local level = table.find(Levels.list, Levels.usual) or 1
 local before: { frame: CFrame, fov: number, prompts: boolean, touch: boolean, players: boolean }?
 
 local panel: Panel.Panel
+local hints: () -> ()
+local padKey = Keys.name
 
 local tick, picked, go = Sounds.around("Tick"), Sounds.around("Pick"), Sounds.around("Go")
 local unlocked = Sounds.around("Unlock")
@@ -199,6 +206,9 @@ local function try(id: string)
 end
 
 local function nextPaint()
+	if fresh then
+		return
+	end
 	local list = Paints.lists[chosen.id]
 	local index = 1
 	for i, entry in list do
@@ -212,7 +222,7 @@ end
 local buying = false
 local function unlock()
 	local save = Mine.save
-	if busy or buying or not save or Points.owns(save, chosen.id, paint) then
+	if busy or buying or fresh or not save or Points.owns(save, chosen.id, paint) then
 		return
 	end
 	local entry = Paints.byId[chosen.id][paint]
@@ -242,6 +252,14 @@ local function saveChanged()
 	if not save then
 		return
 	end
+	if fresh ~= not save.Taught then
+		fresh = not save.Taught
+		if fresh then
+			level, enemy = 1, 0
+		end
+		panel:simplify(fresh)
+		hints()
+	end
 	if not touched and not busy then
 		-- What was fought with the last time.
 		if Robots.byId[save.Robot] then
@@ -269,7 +287,7 @@ local function move(way: number)
 end
 
 local function changeEnemy(way: number)
-	if busy then
+	if busy or fresh then
 		return
 	end
 	enemy = (enemy + way) % (#Robots.list + 1)
@@ -278,7 +296,7 @@ local function changeEnemy(way: number)
 end
 
 local function changeLevel(way: number)
-	if busy then
+	if busy or fresh then
 		return
 	end
 	level = (level - 1 + way) % #Levels.list + 1
@@ -296,7 +314,7 @@ local function look()
 			table.insert(names, who)
 		end
 	end
-	if mode == "versus" then
+	if mode == "versus" or ReplicatedStorage:GetAttribute("MechShut") then
 		local waiting = (ReplicatedStorage:GetAttribute("MechLine") :: number?) or 0
 		panel:situation(
 			"JOIN THE LINE",
@@ -444,12 +462,7 @@ local function fight()
 	panel:say(if reached and type(message) == "string" then message else "That did not work. Try again.")
 end
 
--- "ButtonX" on a gamepad is "X" on ours.
-local function padKey(key: Enum.KeyCode): string
-	return (string.gsub(UserInputService:GetStringForKeyCode(key), "^Button", ""))
-end
-
-local function hints()
+function hints()
 	local input = UserInputService.PreferredInput
 	if input == Enum.PreferredInput.Gamepad then
 		local left, right = padKey(Enum.KeyCode.ButtonL1), padKey(Enum.KeyCode.ButtonR1)
@@ -457,16 +470,16 @@ local function hints()
 			`[{padKey(Enum.KeyCode.ButtonX)}]`,
 			`{left} / {right}  robot     Right stick  turn     {padKey(Enum.KeyCode.ButtonB)}  close`
 		)
-		panel.colors:hint(`[{padKey(Enum.KeyCode.ButtonY)}]`)
+		panel.colors:hint(`[{padKey(Enum.KeyCode.ButtonY)}]`, `[{padKey(Enum.KeyCode.ButtonR2)}]`)
 	elseif input == Enum.PreferredInput.KeyboardAndMouse then
 		-- Against a player there is no enemy and no level to choose.
 		local mode = ReplicatedStorage:GetAttribute("MechMode")
-		local computer = if mode == "versus" or mode == "solo" then "" else "    W / S  enemy    Q / E  level"
+		local computer = if mode == "versus" or mode == "solo" or fresh then "" else "    W / S  enemy    Q / E  level"
 		panel:hints("[Enter]", `A / D  robot{computer}    Drag  turn    X  close`)
-		panel.colors:hint("[F]")
+		panel.colors:hint("[F]", "[R]")
 	else
 		panel:hints("", "Drag to turn the robot")
-		panel.colors:hint("")
+		panel.colors:hint("", "")
 	end
 	if input == Enum.PreferredInput.Gamepad and not GuiService.SelectedObject then
 		GuiService.SelectedObject = panel.cards[chosen.id].button
@@ -578,6 +591,12 @@ local function open()
 	end
 	-- Not in a paint that was only tried on.
 	take(chosen.id)
+	local save = Mine.save
+	if save and save.Robot == chosen.id and Mine.canUnlock() then
+		-- The one that can be unlocked now is what the player came for.
+		paint = (Points.goal(save, chosen.id) :: Points.Goal).paint.id
+		present()
+	end
 	changed = 0
 	panel:against(Robots.list[enemy], Levels.list[level])
 	look()
@@ -594,7 +613,7 @@ local function open()
 	table.insert(connections, UserInputService.InputChanged:Connect(drag))
 	table.insert(connections, UserInputService.InputEnded:Connect(endDrag))
 	table.insert(connections, UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(hints))
-	for _, name in { "MechMode", "MechLine" } do
+	for _, name in { "MechMode", "MechLine", "MechShut" } do
 		table.insert(connections, ReplicatedStorage:GetAttributeChangedSignal(name):Connect(look))
 		table.insert(connections, ReplicatedStorage:GetAttributeChangedSignal(name):Connect(hints))
 	end
@@ -642,14 +661,24 @@ action("Unlock", { Key.R, Key.ButtonR2 }, unlock)
 action("Fight", { Key.Return, Key.KeypadEnter, Key.ButtonX }, fight)
 action("Close", { Key.X, Key.Backspace, Key.ButtonB }, close)
 -- Nothing happens on these; they must not reach the game behind the screen.
-action("Nothing", { Key.Space, Key.T, Key.C, Key.G, Key.V, Key.B, Key.ButtonL2 })
+action("Nothing", { Key.Space, Key.T, Key.C, Key.G, Key.ButtonL2 })
 context.Parent = ReplicatedStorage
 
 local gui = player:WaitForChild("PlayerGui")
 panel.gui.Parent = gui
 curtain.Parent = gui
 
-Helm.choose.Event:Connect(open)
+-- From inside a mech one gets out first.
+Helm.choose.Event:Connect(function()
+	if Helm.model then
+		(ReplicatedStorage:WaitForChild("MechCommand") :: RemoteEvent):FireServer("Leave")
+		local began = os.clock()
+		while Helm.model and os.clock() - began < GETS_OUT do
+			task.wait()
+		end
+	end
+	open()
+end)
 Mine.changed.Event:Connect(saveChanged)
 saveChanged()
 

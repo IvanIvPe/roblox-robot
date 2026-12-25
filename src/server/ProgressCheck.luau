@@ -150,9 +150,14 @@ return function(): string
 	check("  but are not worn", Points.wearing(broken, "Frost"), Paints.USUAL)
 	check("a missing field", broken.Level, "")
 	check("text", broken.Robot, "")
+	check("a new player gets the training", broken.Taught, false)
+	broken.Taught = "yes"
+	Save.repair(broken)
+	check("  nonsense is no yes", broken.Taught, false)
 	broken.Points = 500
 	Save.repair(broken)
 	check("what one has was earned", broken.Earned, 500)
+	check("who has earned something gets no training", broken.Taught, true)
 
 	-- The leaderboard.
 	local rows = Points.rank({

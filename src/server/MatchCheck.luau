@@ -84,6 +84,26 @@ return function(): string
 	check("nobody in the line is there", match:turn(), nil)
 
 	match = new()
+	match:ask("Ana", "Volt", "Frost")
+	check("nobody to let in", match:admit(), nil)
+	match.shut = true
+	check("a new player is left alone", match:ask("Ivo", "Magma", "Frost"), "line")
+	match:ask("Eva", "Frost", "Frost")
+	check("  the others wait", show(match), "Ana Volt 0:0 - Frost / Ivo Magma / Eva Frost")
+	match:won(-1)
+	check("then the first one comes in", match:admit(), "Ivo")
+	check("  and it starts at 0:0", show(match), "Ana Volt 0:0 Ivo Magma / Eva Frost")
+	match = new()
+	match:ask("Ana", "Volt", "Frost")
+	match.shut = true
+	match:ask("Ivo", "Magma", "Frost")
+	match:ask("Eva", "Colossus", "Frost")
+	check("the new player leaves: the next two fight", match:leave("Ana"), "fight")
+	check("  corners", show(match), "Ivo Magma 0:0 Eva Colossus")
+	match:leave("Ivo")
+	check("  and it is not shut any more", match:ask("Leo", "Volt", "Frost"), "fight")
+
+	match = new()
 	match:watch("Volt", "Frost")
 	check("two computers", match:mode(), "duel")
 	match:won(1)

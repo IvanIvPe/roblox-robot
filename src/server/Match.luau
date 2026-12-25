@@ -5,6 +5,7 @@
 --   duel     the computer has both                 versus   two players; the first to WINS rounds wins the match
 -- A second player takes the place of the computer at once. After a match the loser goes to the end of the line and the
 -- first one there comes in; with nobody in the line the same two fight again.
+-- While `shut` is true a player alone against the computer is left alone (the first fight of a new player): others wait.
 
 local Match = {}
 Match.__index = Match
@@ -24,6 +25,7 @@ type Data = {
 	corners: { [number]: Corner },
 	line: { Waiting },
 	duel: boolean,
+	shut: boolean,
 	-- Whether somebody can fight right now: is there, alive.
 	fit: (who: Who) -> boolean,
 }
@@ -39,6 +41,7 @@ function Match.new(first: string, second: string, fit: (who: Who) -> boolean): M
 			corners = { [-1] = corner(first), [1] = corner(second) },
 			line = {},
 			duel = false,
+			shut = false,
 			fit = fit,
 		} :: Data,
 		Match
@@ -82,7 +85,7 @@ function Match.ask(self: Match, who: Who, robot: string, against: string, side: 
 	local mode = self:mode()
 	if self:sideOf(who) then
 		return "no"
-	elseif mode == "versus" then
+	elseif mode == "versus" or mode == "solo" and self.shut then
 		local place = self:placeOf(who)
 		if place then
 			self.line[place].robot = robot
@@ -114,6 +117,21 @@ local function nextOne(self: Match): Corner?
 	return nil
 end
 
+-- The computer makes room for the first one in the line. Returns who that is.
+function Match.admit(self: Match): Who?
+	local free = if self.corners[-1].who then 1 else -1
+	if self:mode() ~= "solo" then
+		return nil
+	end
+	self.shut = false
+	local new = nextOne(self)
+	if new then
+		self.corners[free] = new
+		restart(self)
+	end
+	return if new then new.who else nil
+end
+
 -- "fight": somebody else has the corner now, both start anew. "over": nobody fights any more.
 function Match.leave(self: Match, who: Who): "fight" | "over" | "line" | nil
 	local place = self:placeOf(who)
@@ -127,6 +145,9 @@ function Match.leave(self: Match, who: Who): "fight" | "over" | "line" | nil
 	end
 	-- Without a next one the computer goes on with the same robot.
 	self.corners[side] = nextOne(self) or corner(self.corners[side].robot)
+	self.shut = false
+	-- After a fight that was shut both corners may be free.
+	self:admit()
 	restart(self)
 	return if self:mode() == "off" then "over" else "fight"
 end

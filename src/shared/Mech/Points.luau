@@ -22,6 +22,8 @@ export type Save = {
 	-- What was chosen last.
 	Robot: string,
 	Level: string,
+	-- Has done or skipped the training.
+	Taught: boolean,
 }
 export type Fight = {
 	-- Of the computer; nil against a player.

@@ -71,6 +71,9 @@ type Data = {
 	enemy: TextLabel,
 	level: TextLabel,
 	computer: { TextButton },
+	-- For the first visit: only the robots and the big button, and what to do in big words.
+	simple: boolean,
+	heading: TextLabel,
 	now: TextLabel,
 	fighters: TextLabel,
 	-- What the big button says.
@@ -317,6 +320,8 @@ function Panel.new(events: Events): Panel
 	end
 	local building, message = notice(18, MIST), notice(18, RED)
 	building.Name, message.Name = "Building", "Message"
+	local heading = notice(30, SNOW)
+	heading.Name, heading.Text = "Heading", "CHOOSE YOUR ROBOT"
 
 	local self = setmetatable(
 		{
@@ -337,6 +342,8 @@ function Panel.new(events: Events): Panel
 			enemy = enemy,
 			level = level,
 			computer = { enemyButton, levelButton },
+			simple = false,
+			heading = heading,
 			now = now,
 			fighters = fighters,
 			call = "FIGHT!",
@@ -374,9 +381,9 @@ function Panel.arrange(self: Panel)
 	local width = size.X - PLATE * scale - 2 * EDGE
 	local height = size.Y - (CARD_HEIGHT + RISE) * scale - EDGE
 	self.area.Size = UDim2.fromOffset(width, height)
-	for label, y in { [self.building] = 0.5, [self.message] = 0.8 } :: { [TextLabel]: number } do
+	for label, y in { [self.building] = 0.5, [self.message] = 0.8, [self.heading] = 0.1 } :: { [TextLabel]: number } do
 		-- Between the paints and the plate.
-		local from = EDGE + Colors.WIDTH * scale
+		local from = if self.simple then 0 else EDGE + Colors.WIDTH * scale
 		label.Position = UDim2.fromOffset((from + width) / 2, height * y)
 		label.Size = UDim2.fromOffset((width - from) / scale - 12, 44)
 		local own = label:FindFirstChildOfClass("UIScale")
@@ -392,7 +399,7 @@ function Panel.free(self: Panel, screen: Vector2): Vector2
 	local size = self.gui.AbsoluteSize
 	local scale = factor(size)
 	local left = (screen.X - size.X) / 2
-	local from, to = EDGE + Colors.WIDTH * scale, size.X - PLATE * scale - 2 * EDGE
+	local from, to = if self.simple then 0 else EDGE + Colors.WIDTH * scale, size.X - PLATE * scale - 2 * EDGE
 	return Vector2.new((left + (from + to) / 2) / screen.X, (to - from) / 2 / screen.X)
 end
 
@@ -433,6 +440,17 @@ function Panel.ready(self: Panel, id: string)
 	card.label.Text = card.word
 end
 
+-- The first visit: nothing that a new player doesn't need yet.
+function Panel.simplify(self: Panel, simple: boolean)
+	self.simple = simple
+	self.heading.Visible = simple
+	self.colors.group.Visible = not simple
+	for _, each in self.computer do
+		each.Visible = not simple and not self.fighters.Visible
+	end
+	self:arrange()
+end
+
 -- What the computer gets. `robot` nil is a random one.
 function Panel.against(self: Panel, robot: Robots.Robot?, level: Levels.Level)
 	self.enemy.Text = if robot then string.upper(robot.id) else "RANDOM"
@@ -445,7 +463,7 @@ end
 function Panel.situation(self: Panel, call: string, now: string?, fighters: string?)
 	self.call = call
 	for _, each in self.computer do
-		each.Visible = fighters == nil
+		each.Visible = fighters == nil and not self.simple
 	end
 	self.now.Visible, self.fighters.Visible = fighters ~= nil, fighters ~= nil
 	self.now.Text, self.fighters.Text = now or "", fighters or ""

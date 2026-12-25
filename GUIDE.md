@@ -40,14 +40,18 @@ Read this before searching the code.
 | `src/shared/Arena/Plan.luau` | **The arena in numbers**: size, starts, places and size of the covers. Rules, models and Balance all read it |
 | `src/shared/Arena/Look/` | What the arena looks like, one file for each part of it: `build`, `cover`. `Boards` are the two leaderboards |
 | `src/shared/Arena/Light.luau` | Client: the evening in the arena, daylight in the hangar |
+| `src/shared/Mech/Lessons.luau` | **The training in words**: its steps, and which buttons are there at each |
 | `src/shared/Demo/` | `Commands` (the buttons), `Check` (measures the motion), `Preview` (frozen copies in a row, in Edit) |
-| `src/server/Demo.server.luau` | The fights in the test place: builds the four robots, puts two of them in the arena, countdown, rounds, checks the choice, the commands and the wishes of the drivers |
+| `src/server/Demo.server.luau` | The fights: builds the four robots, puts two of them in the arena, countdown, rounds, checks the choice, the commands and the wishes of the drivers |
 | `src/server/Match.luau` | **Who fights whom**: the two corners, the line, who stays after a match. Pure rules, no instances and no time |
-| `src/server/MatchCheck.luau` | Plays the rules of `Match` with names; the last line must be `PASS: all 37` |
+| `src/server/MatchCheck.luau` | Plays the rules of `Match` with names; the last line must be `PASS: all 45` |
 | `src/server/Progress.luau` | **Loads, changes and saves what players have reached.** The only one that touches a save; `MechPaint` buys and wears |
 | `src/server/Save.luau` | The shape of a save, and its repair when it is loaded |
 | `src/server/Ranking.luau` | The leaderboard: an ordered data store, the ten best in the attribute `MechTop` |
-| `src/server/ProgressCheck.luau` | Plays the rules of `Points`, `Paints` and `Save`; the last line must be `PASS: all 69` |
+| `src/server/ProgressCheck.luau` | Plays the rules of `Points`, `Paints` and `Save`; the last line must be `PASS: all 72` |
+| `src/server/Lesson.luau` | The training of one player: when a step is done, what the computer does meanwhile |
+| `src/server/Funnel.luau` | How far new players get, for the charts of Roblox. Only in a published game |
+| `src/server/StoreCheck.luau` | Writes a save into the real data store of the tests, reads it back, deletes it |
 | `src/server/Packages/ProfileStore.luau` | A library, not ours (`licenses/`): one session for each player, autosave. Don't change it, StyLua and Selene leave it out |
 | `src/server/Arena.luau` | Puts the arena into the place: invisible walls, floor and covers at once, the look some seconds later |
 | `src/server/Ring.luau` | The covers in a fight: health, breaking, coming back. No instances, so Balance has them too |
@@ -60,7 +64,7 @@ Read this before searching the code.
 | `src/server/Cockpit.luau` | Getting in and out, one for each corner: the prompt, the driver, the hidden character |
 | `src/client/Choose/` | The screen where the player chooses: `init` (keys, camera, asks the server), `Stage` (the hangar, 3000 studs up, only on this client), `Panel` (the words and buttons), `Colors` (points and paints), `Draw` (what both are drawn with) |
 | `src/client/Mine.luau` | The own save as the server said it last, for everything on the screen that needs it |
-| `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Buttons` (demo buttons, keys, gamepad, what the player points at), `Drive` (camera, crosshair and the wishes of the driver), `Watch` (the camera of a player who watches), `Letters` (text whose letters shake) |
+| `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Buttons` (buttons, keys, gamepad), `Keys` (what the keys are called), `Lesson` (the training on the screen, and the way to the first paint), `Drive` (camera, crosshair and the wishes of the driver), `Watch` (the camera of a player who watches), `Letters` (text whose letters shake) |
 | `src/client/Arena/` | The arena comes alive: `Story` (tells the others what happens in the fight), `Covers` (plates fly off), `Crowd` (audience and lights), `Screens`, `Board` (what the leaderboards show), `Noise` (the audience and the horn), `View` (the camera of a player on foot stays inside) |
 
 ## How it works
@@ -113,7 +117,7 @@ hangar use clones, so choosing a robot takes no time.
 
 ## How it fights
 
-- Who fights is in the next chapter. `ReplicatedStorage` has the attribute `MechFight`: `off`, `ready` (the countdown, nobody moves), `on` or `over`.
+- Who fights is in the next chapter. `ReplicatedStorage` has the attribute `MechFight`: `off`, `ready` (the countdown, nobody moves), `lesson` (a training), `on` or `over`.
 - Punch: `Act` tells every client `Punch` and the time. It lands at the moments in `punch.hits`, if the enemy is within its reach and arc then. The last
   0.12 s nothing stops it, so two punches at the same moment both hit; before that rule the mech that is updated first won nearly always.
 - Power (R): `Act` tells `Power` and the time, it acts from `release` to `till`. At the start of a round it is ready after 45% of its cooldown. A
@@ -147,6 +151,10 @@ hangar use clones, so choosing a robot takes no time.
 - Every round starts in the corners with a countdown of 3 s. `MechStart` is the time of the start by the clock of the server, so everybody sees the same.
 - More attributes on `ReplicatedStorage`: `MechTitle` (the words over the countdown), `MechLine` (how many wait), `MechLevel` (only solo). On a player:
   `MechPlace`, the place in the line. The RemoteEvent `MechNote` writes a line on the screen of one player.
+- When nobody has fought for 25 s (`SHOW_AFTER`), two computers fight until a player comes. Choosing a robot ends that.
+- `match.shut` (`MechShut`): the first fight of a new player is left alone, others wait in the line. It ends with the first knockout, or after
+  somebody has waited 75 s (`PATIENT`).
+- G inside a mech gets out and opens the choice, only against the computer: against a player it would give up the match.
 - Which button is there when: `places` in `Commands`. The own mech is always on the left of the bars.
 - `Watch` starts by itself for whoever comes into the line, and with T for everybody on foot.
 - Levels, share of won fights against Normal (all 16 pairs): Easy 10%, Normal 51%, Hard 71%, Extreme 87%. Same robots, same rules, only smarter: it reacts
@@ -154,6 +162,19 @@ hangar use clones, so choosing a robot takes no time.
 - **A blow is judged as the one who is hit saw it** (`Fighter.meet`): it waits as long as the news of that driver need to the server, at most
   0.2 s. Without it a player with a slow connection could block nothing. Against the computer nothing waits.
 - With the same time for both, the order in which the two mechs are updated is drawn by lot every frame.
+
+## The first minutes of a new player
+
+- New is who has a save without `Taught`. The choice screen shows only the robots and the big button; the enemy is random and Easy.
+- Then the training (`MechLesson` on the player is the step): open the cannon, shoot, close it, walk, punch, shield, power. One key and a few words
+  at a time, and only the buttons that were learned already. The computer stands still, comes closer only when needed, and punches only for the shield.
+  Nobody falls below 50% (player) and 40% (enemy).
+- After the last step the player is whole again and the enemy keeps its damage: a countdown "Now for real!", and a short first fight on Easy. A script that
+  did what it read had its first win 39 s after pressing FIGHT. That win gives 60 points, the price of the first paint, and the plate says which
+  key leads to it (`Mine.canUnlock`).
+- A step ends by itself after 25 s; X skips everything. Without a loaded save there is no training. Against a player the same steps are only hints: all buttons are
+  there and nobody stands still.
+- `Funnel` logs `Joined`, `First fight`, every learned step, `Training done`, `First win`, `First color`. Never change their order in a published game.
 
 ## Points, paints and saving
 
@@ -174,7 +195,7 @@ hangar use clones, so choosing a robot takes no time.
 - `MechProgress` (server to one client) sends the save and the gain of a fight. `MechPaint(robot, paint, buy)` is a wish, the server checks everything.
 - On the choice screen everybody may try every paint on: F next paint, R unlocks. The own ones are worn at once.
 - "Studio Access to API Services" is off in "Robot Fight", so in Studio everything works but is gone when the test ends. The real stores were never
-  tried. When the owner registers `MechScore` in Creator Hub (Leaderboard), Roblox shows it in its own player list too.
+  tried. When it is on, `StoreCheck` tries them in a running test, and then: play, stop, play again, the points must be there. When the owner registers `MechScore` in Creator Hub (Leaderboard), Roblox shows it in its own player list too.
 
 ## The arena
 
@@ -215,7 +236,7 @@ hangar use clones, so choosing a robot takes no time.
 
 - It is a bolt of energy: 420 studs a second, straight, no arc. The owner wants hi-tech, never a catapult.
 
-- A client sends `Fire` with the point it means. The server takes only the direction and the distance from it (45 to 190 studs
+- The driver sends `Attack` with the point under the crosshair. The server takes only the direction and the distance from it (45 to 190 studs
   from the mech), finds the ground there, opens the cannon if needed, and Pilot turns the body until the barrel is in line.
 - When it has pointed there for half a second, the server sends the RemoteEvent `Shot` (in the model) with the time of the shot,
   the target and the flight time, 1.4 s ahead. Every client charges, fires and hits by that clock (`GetServerTimeNow`). Next charge 1.2 s after a shot at the earliest.
@@ -250,8 +271,8 @@ hangar use clones, so choosing a robot takes no time.
    `local m = require(game.ReplicatedStorage.Shared.Mech:Clone()).build(CFrame.new(), "Volt").model m.Parent = workspace`
 3. The meshes live in memory only: after Studio is closed, build it again.
 
-4. Play: E at the feet of the mech drives it. On foot, buttons on the right, or C (cannon), F (fire where the mouse points; on touch and gamepad the middle of the screen),
-   V (come here), G (choose robots), B (both mechs fight by themselves).
+4. Play: E at the feet of the mech drives it. On foot there are only G (choose a robot) and T (watch).
+   The buttons of the first tests (come here, robot duel, cannon and fire on foot) are gone since phase 10.
 5. After a change in Motion, Pilot, Shot or Fight, from the command bar in Edit; it must say PASS:
    `print(require(game.ReplicatedStorage.Shared:Clone().Demo.Check)())` (all robots; with an id only that one). The line `ring` throws and drives each robot around between the covers.
    After a change in Robots, Fight, Fighter or Brain also `print(require(game.ServerScriptService.MechServer:Clone().Balance)(300))`, 9 s; with a level
@@ -281,6 +302,8 @@ One client with 200 ms of ping: a shield raised 0.06 to 0.12 s before the punch 
 Progress (2026-12-25), two real clients: points for a won and a lost round, a match, the first win of the day, an enemy who does nothing and one who leaves in the
 middle; a paint tried on, bought with three quick presses (paid once), worn in the fight; nonsense sent to `MechPaint`; a fight before the save is loaded;
 leaving and coming back on the same server. All of it with the save in memory only: the real data stores were not tried.
+New players (2026-12-25), one and two real clients: the whole training by what the screen says, the first win, the first paint with G and R, skipping, doing
+nothing in it, a second new player who waits, comes in after 75 s and after the first knockout, leaving in the middle. Without models all 16 pairs of robots.
 Not tried: touch and gamepad in a fight and on the choice screen (no phone tests, the owner's wish), more than three players, two people who really play against
 each other, a published game. "Allow Mesh / Image APIs"
 is on in "Robot Fight"; a place where it is off builds no robot.

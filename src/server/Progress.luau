@@ -10,6 +10,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Funnel = require(script.Parent.Funnel)
 local ProfileStore = require(script.Parent.Packages.ProfileStore)
 local Ranking = require(script.Parent.Ranking)
 local Save = require(script.Parent.Save)
@@ -115,6 +116,9 @@ function Progress.join(player: Player)
 		return
 	end
 	profiles[player] = profile
+	if not profile.Data.Taught then
+		Funnel.join(player)
+	end
 	publish(player, profile.Data)
 end
 
@@ -131,6 +135,20 @@ end
 function Progress.paint(player: Player, robot: string): string
 	local save = saveOf(player)
 	return if save then Points.wearing(save, robot) else Paints.USUAL
+end
+
+-- Whether this is a new player who has not had the training. Without a save nobody knows, and there is none.
+function Progress.untaught(player: Player): boolean
+	local save = saveOf(player)
+	return save ~= nil and not save.Taught
+end
+
+function Progress.taught(player: Player)
+	local save = saveOf(player)
+	if save and not save.Taught then
+		save.Taught = true
+		publish(player, save)
+	end
 end
 
 -- For the next time the screen opens.
@@ -162,6 +180,9 @@ function Progress.fought(player: Player, robot: string, fight: { [string]: any }
 		again = again,
 		day = today(),
 	})
+	if save.Wins > 0 then
+		Funnel.reach(player, "First win")
+	end
 	publish(player, save, gain)
 end
 
@@ -196,6 +217,7 @@ function paintRemote.OnServerInvoke(player: Player, robot: unknown, paint: unkno
 		if problem then
 			return false, problem
 		end
+		Funnel.reach(player, "First color")
 	elseif not Points.owns(save, robot, paint) then
 		return false, "You don't have this color yet"
 	end

@@ -4,7 +4,9 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Points = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech"):WaitForChild("Points"))
+local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
+local Points = require(Mech:WaitForChild("Points"))
+local Robots = require(Mech:WaitForChild("Robots"))
 
 local Mine = {
 	-- nil until the server has loaded it.
@@ -21,5 +23,12 @@ local Mine = {
 		Mine.gained:Fire(gain)
 	end
 end)
+
+-- Whether the player has enough points for the next paint of the robot they fought with last.
+function Mine.canUnlock(): boolean
+	local save = Mine.save
+	local goal = if save and Robots.byId[save.Robot] then Points.goal(save, save.Robot) else nil
+	return goal ~= nil and not goal.wins and goal.missing == 0
+end
 
 return Mine

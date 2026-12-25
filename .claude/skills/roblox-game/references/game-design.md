@@ -38,6 +38,8 @@ This decides most of it: Roblox counts first visits under 60 seconds and under 3
 - Teach by doing: an arrow and three words. One thing at a time, at the moment it is needed.
 - A hint appears after the time in which **most** players have already managed it, only for those who have not.
 - Hide everything that is not needed yet. No offer for Robux, no daily window, no long text.
+- A training inside the first real fight works well: the enemy stands still and does only what is being taught, its damage stays, and the real fight right after is short. First win after 40 s.
+- Every step needs an end by time. Play it once doing nothing: ours went in a circle between two steps for ever.
 - Fix the first random reward: the first pet is guaranteed.
 - Throwing away weak pets by itself: measure a new one by the best pets the player **owns**, not by those in use. Weak ones in use make almost
   every new pet "stronger", so nothing is thrown away and the inventory fills. New kinds and the rarest always stay.

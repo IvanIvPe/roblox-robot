@@ -67,6 +67,11 @@ type Data = {
 	energy: number,
 	energyWait: number,
 	health: number,
+	-- Damage never takes the health below this: 0, more in the training.
+	least: number,
+	-- Hits that were felt, by kind, and blows that the shield stopped. For the training.
+	felt: { [string]: number },
+	blocked: number,
 	down: boolean,
 	steadyUntil: number,
 	-- What hits left behind: until when it is slow, and the damage that the fire still does.
@@ -119,6 +124,9 @@ function Fighter.new(model: Model, robot: Robots.Robot, home: CFrame, ring: Ring
 			energy = Fight.ENERGY,
 			energyWait = 0,
 			health = robot.health,
+			least = 0,
+			felt = { punch = 0, shot = 0, power = 0, wall = 0 },
+			blocked = 0,
 			down = false,
 			steadyUntil = 0,
 			chillUntil = 0,
@@ -269,7 +277,7 @@ local function lose(self: Fighter, damage: number)
 	if not self.counts then
 		return
 	end
-	self.health = math.max(self.health - damage, 0)
+	self.health = math.max(self.health - damage, math.min(self.least, self.health))
 	if self.health <= 0 then
 		self:rest()
 		self.down, self.guard, self.punch, self.power, self.later = true, false, nil, nil, nil
@@ -295,7 +303,9 @@ function Fighter.hurt(self: Fighter, blow: Fight.Blow)
 		self.energy = math.max(self.energy - result.energy, 0)
 		self.energyWait = Fight.ENERGY_WAIT
 	end
+	self.felt[blow.kind] += 1
 	if result.blocked then
+		self.blocked += 1
 		push = math.min(push, Fight.PUSH_BLOCKED)
 		if self.energy <= 0 then
 			self.guard = false

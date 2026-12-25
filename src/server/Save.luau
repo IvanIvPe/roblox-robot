@@ -21,6 +21,7 @@ Save.TEMPLATE = {
 	Day = 0,
 	Robot = "",
 	Level = "",
+	Taught = false,
 } :: Points.Save
 
 -- Far more than anybody can earn, and still exact.
@@ -67,6 +68,8 @@ function Save.repair(data: any)
 		return if type(paint) == "string" then paint else nil
 	end)
 	data.Robot, data.Level = text(data.Robot), text(data.Level)
+	-- Who has earned something knows how to fight; saves from before the training have no word about it.
+	data.Taught = data.Taught == true or data.Earned > 0
 end
 
 return Save

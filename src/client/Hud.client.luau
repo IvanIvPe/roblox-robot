@@ -341,7 +341,7 @@ local function countDown(now: number)
 		title.Text = ""
 		-- Not for whoever comes in the middle of a round.
 		if now - start < 1.5 then
-			say("FIGHT!", SNOW, 1)
+			say(if ReplicatedStorage:GetAttribute("MechFight") == "lesson" then "TRAINING" else "FIGHT!", SNOW, 1)
 		end
 	end
 end
@@ -368,6 +368,9 @@ local function update(dt: number)
 	line.Text = if noted
 		then note
 		elseif title.Text ~= "" then ""
+		elseif waits and ReplicatedStorage:GetAttribute("MechShut") then (if waits == 1
+			then "This is somebody's first fight. You are next."
+			else `This is somebody's first fight. You are {ORDER[waits] or `{waits}th`} in the line.`)
 		elseif waits then `You are {ORDER[waits] or `{waits}th`} in the line. The winner of this match stays.`
 		else ""
 	local camera = workspace.CurrentCamera

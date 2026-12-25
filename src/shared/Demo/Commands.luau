@@ -1,5 +1,5 @@
 --!strict
--- The buttons of the demo, shared by the server (which checks them) and the client (which shows them).
+-- What a player can press, shared by the server (which checks them) and the client (which shows them).
 
 export type Command = {
 	name: string,
@@ -17,13 +17,15 @@ export type Command = {
 	hold: boolean?,
 	-- Only on this client: fires the event with this name in Helm.
 	fires: string?,
+	-- Only there while the player has the attribute with this name.
+	needs: string?,
 }
--- "inside" a mech, or on foot: "line" waits for a fight, "free" nobody fights, "duel" two computers do, "fight" others do.
-export type Place = "inside" | "line" | "free" | "duel" | "fight"
+-- In a mech: "alone" against the computer, "inside" against a player. On foot: "line" waits for a fight, "free" nobody
+-- fights, "duel" two computers do, "fight" others do.
+export type Place = "alone" | "inside" | "line" | "free" | "duel" | "fight"
 
 local Key = Enum.KeyCode
-local INSIDE: { [Place]: boolean } = { inside = true }
-local FREE: { [Place]: boolean } = { free = true }
+local INSIDE: { [Place]: boolean } = { alone = true, inside = true }
 
 local Commands = {}
 
@@ -54,14 +56,15 @@ Commands.list = {
 		on = "Close cannon",
 		key = Key.C,
 		pad = Key.ButtonX,
-		places = { inside = true, free = true },
+		places = INSIDE,
 	},
 	{
 		name = "Choose",
 		text = "Choose robot",
 		key = Key.G,
 		pad = Key.DPadDown,
-		places = { free = true, duel = true, fight = true },
+		-- Not against a player: one wrong key would give up the match.
+		places = { alone = true, free = true, duel = true, fight = true },
 		fires = "choose",
 	},
 	{
@@ -73,15 +76,13 @@ Commands.list = {
 		places = { duel = true, fight = true, line = true },
 		fires = "watch",
 	},
-	{ name = "Fire", text = "Fire!", key = Key.F, pad = Key.ButtonR2, places = FREE },
-	{ name = "Come", text = "Come here", key = Key.V, pad = Key.ButtonY, places = FREE },
 	{
-		name = "Duel",
-		text = "Robot duel",
-		on = "Stop the duel",
-		key = Key.B,
+		name = "Skip",
+		text = "Skip training",
+		key = Key.X,
 		pad = Key.DPadUp,
-		places = { free = true, duel = true },
+		places = INSIDE,
+		needs = "MechLesson",
 	},
 	{ name = "Leave", text = "Get out", key = Key.E, pad = Key.ButtonB, places = INSIDE },
 	{ name = "LeaveLine", text = "Leave the line", key = Key.E, pad = Key.ButtonB, places = { line = true } },
@@ -95,7 +96,7 @@ end
 -- `mode` as in Match.
 function Commands.placeOf(mode: string?, inside: boolean, waiting: boolean): Place
 	return if inside
-		then "inside"
+		then if mode == "solo" then "alone" else "inside"
 		elseif waiting then "line"
 		elseif mode == "duel" then "duel"
 		elseif mode == "solo" or mode == "versus" then "fight"
