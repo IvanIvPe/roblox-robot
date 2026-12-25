@@ -1,8 +1,8 @@
 --!strict
 -- Legs with snowcat tracks on the calves and crampons for toes.
 
-local Mech = script.Parent.Parent
-local Palette = require(Mech.Palette)
+local Mech = script.Parent.Parent.Parent
+local Palette = require(Mech.Palette).Frost
 local Rig = require(Mech.Rig)
 local Shape = require(Mech.Shape)
 

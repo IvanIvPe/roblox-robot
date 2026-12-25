@@ -1,40 +1,28 @@
 --!strict
--- The rules of a fight in numbers: what a punch, a shot and the shield do. The server decides with them, the clients draw
--- with them.
+-- The rules of a fight that are the same for every robot: who is hit, what a shield does, what a hit leaves behind. The
+-- numbers of each robot are in Robots. The server decides with them, the clients draw with them.
 
-local Shot = require(script.Parent.Shot)
+local Robots = require(script.Parent.Robots)
 
 local Fight = {}
 
 local FLAT = Vector3.new(1, 0, 1)
 
-Fight.HEALTH = 100
 -- Below this share of its health a mech smokes.
 Fight.HURT = 0.35
 
--- The punch with the drill: seconds from the start until it hits, until it is over, and until the next one may start.
-Fight.PUNCH_HIT = 0.46
-Fight.PUNCH_LENGTH = 1.05
--- So long before it hits, nothing stops it any more.
-Fight.PUNCH_COMMIT = 0.12
-Fight.PUNCH_NEXT = 1.5
-Fight.PUNCH_DAMAGE = 14
--- From middle to middle; the arc is to each side.
-Fight.PUNCH_REACH = 30
-local PUNCH_ARC = math.cos(math.rad(42))
--- It steps into the punch with this speed, at this moment.
-Fight.PUNCH_LUNGE, Fight.PUNCH_STEP = 9, 0.26
+-- So long before it hits, nothing stops a punch or a power any more.
+local COMMIT = 0.12
+-- Damage of a hit that throws a mech with full strength.
+Fight.FULL_HIT = 14
 
--- The shot of the cannon: most in the middle, less at the edge of the hit.
-local SHOT_DAMAGE, SHOT_EDGE = 16, 6
-local SHOT_FULL, SHOT_FARTHEST = 9, Shot.RADIUS + 4
+-- A shot: full damage within this share of its radius, the least at this distance outside of it.
+local SHOT_FULL, SHOT_OUTSIDE = 0.6, 4
 
--- The shield stops this share of a hit that comes from the front, and pays for it with energy.
-local GUARD_STOPS = 0.85
+-- The shield helps against what comes from the front, and pays for it with energy.
 local GUARD_ARC = math.cos(math.rad(75))
 Fight.ENERGY = 100
-Fight.ENERGY_PER_DAMAGE = 2.3
-Fight.ENERGY_DRAIN, Fight.ENERGY_BACK = 9, 24
+Fight.ENERGY_BACK = 24
 -- Seconds without the shield before the energy comes back, and the least it takes to raise it again.
 Fight.ENERGY_WAIT = 0.8
 Fight.ENERGY_LEAST = 15
@@ -43,19 +31,38 @@ Fight.ENERGY_LEAST = 15
 Fight.STUN = 0.55
 Fight.STUN_BROKEN = 1.4
 Fight.STEADY = 1.7
-Fight.PUSH, Fight.PUSH_BLOCKED = 20, 7
+Fight.PUSH_BLOCKED = 7
 
--- Two mechs never stand nearer to each other than this.
-Fight.APART = 19
--- The body for the crosshair: an upright cylinder.
+-- What is left of the speed of a mech that is frozen, and what fire takes each second.
+Fight.CHILLED = 0.55
+Fight.BURNING = 2.4
+-- A power starts the round with this share of its cooldown; when it was stopped before it began, it waits this share.
+Fight.POWER_START, Fight.POWER_STOPPED = 0.45, 0.35
+-- How far the push of a hit still moves a mech in its fortress.
+Fight.FORTRESS_PUSH = 0.2
+-- How fast a mech turns while its power acts, compared with a punch.
+local POWER_TURN = 0.2
+
+-- For the crosshair and for walking around each other, a mech is an upright cylinder.
+local THICK = 9.5
 local BODY_RADIUS, BODY_HEIGHT = 8, 37
--- How high a bolt hits a mech.
-Fight.CHEST = 19
+local CHEST = 19
 
 -- Seconds on the knees until both start again, and to get up.
 Fight.DOWN = 6
 Fight.RISE = 1.5
 
+-- What hits a mech, and where it comes from.
+export type Blow = {
+	kind: "punch" | "shot" | "power",
+	damage: number,
+	from: Vector3,
+	push: number,
+	stun: number,
+	chill: number?,
+	burn: number?,
+	shock: number?,
+}
 export type Result = { damage: number, blocked: boolean, energy: number }
 
 local function flatUnit(offset: Vector3): Vector3?
@@ -63,48 +70,85 @@ local function flatUnit(offset: Vector3): Vector3?
 	return if flat.Magnitude > 0.01 then flat.Unit else nil
 end
 
--- Whether the punch of a mech on `root` reaches a mech that stands at `position`.
-function Fight.reaches(root: CFrame, position: Vector3): boolean
+-- Whether a mech on `root` reaches one that stands at `position`; `arc` is in degrees to each side.
+function Fight.reaches(root: CFrame, position: Vector3, reach: number, arc: number): boolean
 	local offset = (position - root.Position) * FLAT
 	local way = flatUnit(offset)
-	return way == nil or offset.Magnitude <= Fight.PUNCH_REACH and way:Dot(root.LookVector) >= PUNCH_ARC
+	return way == nil or offset.Magnitude <= reach and way:Dot(root.LookVector) >= math.cos(math.rad(arc)) - 1e-4
 end
 
 -- What a shot that lands on `center` does to a mech at `position`; 0 is a miss.
-function Fight.shotDamage(center: Vector3, position: Vector3): number
+function Fight.shotDamage(shot: Robots.Shot, center: Vector3, position: Vector3): number
 	local distance = ((position - center) * FLAT).Magnitude
-	if distance > SHOT_FARTHEST then
+	local full, farthest = shot.radius * SHOT_FULL, shot.radius + SHOT_OUTSIDE
+	if distance > farthest then
 		return 0
 	end
-	local share = math.clamp((distance - SHOT_FULL) / (SHOT_FARTHEST - SHOT_FULL), 0, 1)
-	return SHOT_DAMAGE + (SHOT_EDGE - SHOT_DAMAGE) * share
+	return shot.damage + (shot.edge - shot.damage) * math.clamp((distance - full) / (farthest - full), 0, 1)
 end
 
--- `from` is where the hit comes from.
-function Fight.take(damage: number, root: CFrame, from: Vector3, guard: boolean): Result
-	local way = flatUnit(from - root.Position)
+-- A hit on a mech that stands on `root`, with or without its shield up.
+function Fight.take(shield: Robots.Shield, blow: Blow, root: CFrame, guard: boolean): Result
+	local way = flatUnit(blow.from - root.Position)
 	if guard and (way == nil or way:Dot(root.LookVector) >= GUARD_ARC) then
-		return { damage = damage * (1 - GUARD_STOPS), blocked = true, energy = damage * Fight.ENERGY_PER_DAMAGE }
+		return {
+			damage = blow.damage * (1 - shield.stops),
+			blocked = true,
+			energy = blow.damage * shield.perDamage + (blow.shock or 0),
+		}
 	end
-	return { damage = damage, blocked = false, energy = 0 }
+	return { damage = blow.damage, blocked = false, energy = blow.shock or 0 }
+end
+
+-- Whether a hit that stops the mech also stops the punch it has begun `time` seconds ago.
+function Fight.stopsPunch(robot: Robots.Robot, time: number): boolean
+	local hits = robot.punch.hits
+	return time < hits[#hits] - COMMIT
+end
+
+-- The same for its power. Only the breath of fire can be stopped halfway.
+function Fight.stopsPower(robot: Robots.Robot, time: number): boolean
+	local power = robot.power
+	return time < (if power.kind == "inferno" then power.till else power.release) - COMMIT
+end
+
+-- What a punch or a power (seconds into it, or nil) does to the way the mech moves: whether it looks at its enemy, how
+-- fast it turns there (1 is as in a punch) and the speed of the dash.
+function Fight.moves(robot: Robots.Robot, punch: number?, power: number?): (boolean, number, number)
+	if not power then
+		return punch ~= nil, 1, 0
+	end
+	local acts = power >= robot.power.release and power < robot.power.till
+	return true, if power < robot.power.release then 1 else POWER_TURN, if acts then robot.power.speed or 0 else 0
+end
+
+-- Two mechs never stand nearer to each other than this.
+function Fight.apart(a: Robots.Robot, b: Robots.Robot): number
+	return THICK * (a.scale + b.scale)
+end
+
+-- Where a bolt hits a mech that stands at `position`.
+function Fight.chest(robot: Robots.Robot, position: Vector3): Vector3
+	return position + Vector3.yAxis * (CHEST * robot.scale)
 end
 
 -- How far along a ray the body of a mech at `position` is, or nil when the ray passes it.
-function Fight.along(origin: Vector3, direction: Vector3, position: Vector3): number?
+function Fight.along(robot: Robots.Robot, origin: Vector3, direction: Vector3, position: Vector3): number?
 	local flat = direction * FLAT
 	local speed = flat.Magnitude
 	if speed < 1e-4 then
 		return nil
 	end
+	local radius = BODY_RADIUS * robot.scale
 	local offset = (position - origin) * FLAT
 	local middle = offset:Dot(flat) / speed
 	local beside = offset.Magnitude ^ 2 - middle ^ 2
-	if beside > BODY_RADIUS ^ 2 then
+	if beside > radius ^ 2 then
 		return nil
 	end
-	local distance = (middle - math.sqrt(BODY_RADIUS ^ 2 - beside)) / speed
+	local distance = (middle - math.sqrt(radius ^ 2 - beside)) / speed
 	local height = origin.Y + direction.Y * distance - position.Y
-	return if distance > 0 and height > -1 and height < BODY_HEIGHT then distance else nil
+	return if distance > 0 and height > -1 and height < BODY_HEIGHT * robot.scale then distance else nil
 end
 
 return Fight

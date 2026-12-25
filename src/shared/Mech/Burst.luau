@@ -5,7 +5,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Palette = require(script.Parent.Palette)
 local Templates = require(script.Parent.Templates)
 
 local Burst = {}
@@ -31,8 +30,9 @@ type Body = {
 	kind: string,
 }
 
-local COUNTS = { Snowball = 60, Chunk = 40, Ring = 8, Mound = 4 }
+local COUNTS = { Snowball = 80, Chunk = 48, Ring = 12, Mound = 4 }
 local WHITE = Color3.new(1, 1, 1)
+local ICE = Color3.fromRGB(40, 178, 224)
 local PARKED = CFrame.new(0, 20000, 0)
 
 local pools: { [string]: { Body } } = {}
@@ -135,7 +135,7 @@ function Burst.prepare()
 				parts = parts,
 				sizes = sizes,
 				colored = colored,
-				color = if kind == "Ring" then Palette.ice else WHITE,
+				color = if kind == "Ring" then ICE else WHITE,
 				busy = false,
 				age = 0,
 				life = 1,
@@ -216,7 +216,7 @@ end
 
 -- A ring of light around the Y axis of `frame`.
 function Burst.ring(frame: CFrame, from: number, to: number, life: number, color: Color3?)
-	local body = take("Ring", color or Palette.ice)
+	local body = take("Ring", color or ICE)
 	if body then
 		body.frame, body.from, body.to, body.life = frame, from, to, life
 	end

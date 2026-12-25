@@ -2,7 +2,8 @@
 -- Small meshes made once on the server and copied by the clients: the snow of the effects and the snowmen to shoot at.
 
 local Meshes = require(script.Parent.Meshes)
-local Palette = require(script.Parent.Palette)
+local Palette = require(script.Parent.Palette).Frost
+local Robots = require(script.Parent.Robots)
 local Shape = require(script.Parent.Shape)
 
 local P = Shape.P
@@ -110,7 +111,7 @@ function Templates.build(): Folder
 		drawing(shape)
 		local model = Instance.new("Model")
 		model.Name = name
-		for i, entry in Meshes.build(shape) do
+		for i, entry in Meshes.build(shape, Robots.byId.Frost.glow) do
 			local part = entry.part
 			part.Name = entry.kind
 			part.Anchored = true

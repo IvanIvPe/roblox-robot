@@ -1,5 +1,6 @@
 --!strict
--- The health of both mechs at the top of the screen while they fight, and the words of the round in the middle.
+-- The health, the shield and the power of both mechs at the top of the screen while they fight, and the words of the round
+-- in the middle.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -9,11 +10,13 @@ local TweenService = game:GetService("TweenService")
 
 local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
 local Fight = require(Mech:WaitForChild("Fight"))
-local Themes = require(Mech:WaitForChild("Themes"))
+local Helm = require(Mech:WaitForChild("Helm"))
+local Robots = require(Mech:WaitForChild("Robots"))
 local TAG = (require(Mech) :: any).TAG
 
 local INK, SNOW = Color3.fromRGB(13, 17, 34), Color3.fromRGB(240, 247, 255)
 local GHOST, EMPTY = Color3.fromRGB(255, 236, 190), Color3.fromRGB(255, 70, 60)
+local FROST, FIRE = Color3.fromRGB(150, 230, 255), Color3.fromRGB(255, 150, 60)
 local WIDTH, MIDDLE = 300, 64
 
 local gui = Instance.new("ScreenGui")
@@ -24,7 +27,7 @@ gui.Enabled = false
 local top = Instance.new("Frame")
 top.AnchorPoint = Vector2.new(0.5, 0)
 top.Position = UDim2.new(0.5, 0, 0, 6)
-top.Size = UDim2.fromOffset(2 * WIDTH + MIDDLE, 58)
+top.Size = UDim2.fromOffset(2 * WIDTH + MIDDLE, 84)
 top.BackgroundTransparency = 1
 top.Parent = gui
 local scale = Instance.new("UIScale")
@@ -66,6 +69,10 @@ type Side = {
 	bar: Frame,
 	ghost: Frame,
 	energy: Frame,
+	-- The name of its power, bright when it is ready, over a bar that fills up; and what hits left on it.
+	special: TextLabel,
+	cooldown: Frame,
+	state: TextLabel,
 	-- What the bars show now, 0 to 1.
 	health: number,
 	late: number,
@@ -111,6 +118,12 @@ local function side(way: number): Side
 		bar.Parent = back
 		return bar
 	end
+	local special = text(holder, 14, if onLeft then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right)
+	special.Position = UDim2.fromOffset(0, 66)
+	special.Size = UDim2.new(1, 0, 0, 16)
+	local state = text(holder, 14, if onLeft then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left)
+	state.Position = UDim2.fromOffset(0, 66)
+	state.Size = UDim2.new(1, 0, 0, 16)
 	local back = box(23, 18, 0)
 	local ghost, bar = fill(back, GHOST), fill(back, SNOW)
 	local shine = Instance.new("UIGradient")
@@ -123,6 +136,9 @@ local function side(way: number): Side
 		bar = bar,
 		ghost = ghost,
 		energy = fill(box(46, 6, 90), SNOW),
+		special = special,
+		cooldown = fill(box(57, 4, 150), SNOW),
+		state = state,
 		health = 1,
 		late = 1,
 		wait = 0,
@@ -146,29 +162,31 @@ local function say(message: string, color: Color3, hold: number)
 	end)
 end
 
-local function themeOf(model: Instance): Themes.Theme
-	return Themes[model:GetAttribute("Theme") :: string]
-end
-
 local function number(model: Instance, name: string): number
 	return (model:GetAttribute(name) :: number?) or 0
 end
 
 local function follow(model: Instance)
 	local place = if model:GetAttribute("Drivable") then left else right
-	local theme = themeOf(model)
+	local robot = Robots.of(model)
 	place.model = model
-	place.name.Text = string.upper(theme.name)
-	place.bar.BackgroundColor3 = theme.bar
+	place.name.Text = string.upper(robot.name)
+	place.bar.BackgroundColor3 = robot.bar
 	place.energy.BackgroundColor3 = SNOW
+	place.special.Text = string.upper(robot.power.name)
+	place.cooldown.BackgroundColor3 = robot.glow
+	place.health, place.late, place.power = 1, 1, 1
 	model:GetAttributeChangedSignal("Down"):Connect(function()
 		if model:GetAttribute("Down") then
+			if place.model ~= model then
+				return
+			end
 			local winner = if place == left then right.model else left.model
 			say("K.O.", EMPTY, 1.6)
 			task.delay(2.2, function()
 				if winner and model:GetAttribute("Down") then
-					local winnerTheme = themeOf(winner)
-					say(`{string.upper(winnerTheme.name)} WINS`, winnerTheme.bar, 2.6)
+					local best = Robots.of(winner)
+					say(`{string.upper(best.name)} WINS`, best.bar, 2.6)
 				end
 			end)
 		end
@@ -177,22 +195,25 @@ end
 
 local function refresh()
 	local state = ReplicatedStorage:GetAttribute("MechFight")
-	gui.Enabled = state == "on" or state == "over"
+	gui.Enabled = (state == "on" or state == "over") and not Helm.choosing
 	if state == "on" then
 		say("FIGHT!", SNOW, 1)
 	end
 end
 
 local function update(dt: number)
+	local state = ReplicatedStorage:GetAttribute("MechFight")
+	gui.Enabled = (state == "on" or state == "over") and not Helm.choosing
 	if not gui.Enabled then
 		return
 	end
+	local now = workspace:GetServerTimeNow()
 	local camera = workspace.CurrentCamera
 	scale.Scale = math.min(camera.ViewportSize.X * 0.5 / (2 * WIDTH + MIDDLE), 1)
 	for _, place in { left, right } do
 		local model = place.model
 		if model then
-			local health = math.clamp(number(model, "Health") / Fight.HEALTH, 0, 1)
+			local health = math.clamp(number(model, "Health") / Robots.of(model).health, 0, 1)
 			if health < place.health then
 				place.wait = 0.45
 			end
@@ -210,6 +231,21 @@ local function update(dt: number)
 			place.power += (energy - place.power) * (1 - math.exp(-dt * 14))
 			place.energy.Size = UDim2.fromScale(place.power, 1)
 			place.energy.BackgroundColor3 = if energy * Fight.ENERGY <= Fight.ENERGY_LEAST then EMPTY else SNOW
+
+			local robot = Robots.of(model)
+			local wait = math.max(number(model, "PowerAt") - now, 0)
+			place.cooldown.Size = UDim2.fromScale(1 - math.min(wait / robot.power.cooldown, 1), 1)
+			place.special.TextTransparency = if wait > 0 then 0.55 else 0
+			place.special.TextColor3 = if wait > 0 then SNOW else robot.bar
+			local message, color = "", SNOW
+			if now < number(model, "FortressUntil") then
+				message, color = "FORTRESS", robot.bar
+			elseif now < number(model, "ChillUntil") then
+				message, color = "FROZEN", FROST
+			elseif model:GetAttribute("Burning") == true then
+				message, color = "BURNING", FIRE
+			end
+			place.state.Text, place.state.TextColor3 = message, color
 		end
 	end
 	if left.model and right.model then

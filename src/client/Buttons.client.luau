@@ -5,11 +5,13 @@ local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Commands = require(Shared:WaitForChild("Demo"):WaitForChild("Commands"))
 local Helm = require(Shared:WaitForChild("Mech"):WaitForChild("Helm"))
+local Robots = require(Shared:WaitForChild("Mech"):WaitForChild("Robots"))
 local TAG = (require(Shared:WaitForChild("Mech")) :: any).TAG
 local remote = ReplicatedStorage:WaitForChild("MechCommand") :: RemoteEvent
 
@@ -110,8 +112,12 @@ for i, command in Commands do
 		action.StateChanged:Connect(function(pressed)
 			Helm.guard = pressed == true
 		end)
+	elseif command.chooses then
+		action.Pressed:Connect(function()
+			Helm.choose:Fire()
+		end)
 	else
-		local aims = command.name == "Fire" or command.name == "Attack"
+		local aims = command.name == "Fire" or command.name == "Attack" or command.name == "Power"
 		action.Pressed:Connect(function()
 			remote:FireServer(command.name, if aims then aimPoint() else nil)
 		end)
@@ -121,6 +127,8 @@ for i, command in Commands do
 end
 
 local model: Instance?
+-- What is written on the buttons.
+local names: { [string]: string } = {}
 
 -- One column on the right edge; with touch two columns at the top, or they would lie on the jump button of a small phone.
 local function arrange(touch: boolean, count: number)
@@ -134,6 +142,9 @@ local function arrange(touch: boolean, count: number)
 	list.Position = if touch then UDim2.new(1, -16, 0, 8) else UDim2.new(1, -16, 0.42, 0)
 end
 
+-- The power of the robot is not ready before this time.
+local powerAt = 0
+
 local function refresh()
 	local input = UserInputService.PreferredInput
 	local driver = model and model:GetAttribute("Driver")
@@ -143,6 +154,11 @@ local function refresh()
 	for _, command in Commands do
 		local on = command.on and model and model:GetAttribute(command.state or command.name) == true
 		local text = if on then command.on :: string else command.text
+		-- Punch and power have the names of this robot.
+		if model and not on and (command.name == "Attack" or command.name == "Power") then
+			local robot = Robots.of(model)
+			text = if command.name == "Attack" then robot.punch.name else robot.power.name
+		end
 		if input == Enum.PreferredInput.KeyboardAndMouse then
 			local key = if mine and command.inside == Enum.KeyCode.MouseLeftButton
 				then "Click"
@@ -150,6 +166,7 @@ local function refresh()
 				else UserInputService:GetStringForKeyCode(command.key)
 			text ..= `  [{key}]`
 		end
+		names[command.name] = text
 		buttons[command.name].Text = text
 		-- While somebody else drives there is nothing to press, and in a duel only its end.
 		local usable = if mine
@@ -163,8 +180,24 @@ local function refresh()
 		binding.Parent = if mine then action else nil
 	end
 	arrange(input == Enum.PreferredInput.Touch, math.max(count, 1))
-	-- Nothing to press until the mech is built.
-	gui.Enabled = model ~= nil
+	powerAt = if model then (model:GetAttribute("PowerAt") :: number?) or 0 else 0
+	-- Nothing to press until the mech is built, and while the player chooses a robot.
+	gui.Enabled = model ~= nil and not Helm.choosing
+	context.Enabled = not Helm.choosing
+end
+
+-- Counts down on the button of the power.
+local function countDown()
+	local button = buttons.Power
+	if Helm.choosing == gui.Enabled then
+		refresh()
+	end
+	if not button.Visible then
+		return
+	end
+	local left = powerAt - workspace:GetServerTimeNow()
+	button.Text = if left > 0 then `{names.Power}  {math.ceil(left)}` else names.Power
+	button.TextTransparency = if left > 0 then 0.5 else 0
 end
 
 local function follow(mech: Instance)
@@ -172,7 +205,11 @@ local function follow(mech: Instance)
 		return
 	end
 	model = mech
-	mech.AttributeChanged:Connect(refresh)
+	mech.AttributeChanged:Connect(function()
+		if model == mech then
+			refresh()
+		end
+	end)
 	refresh()
 end
 
@@ -182,6 +219,7 @@ for _, mech in CollectionService:GetTagged(TAG) do
 	follow(mech)
 end
 refresh()
+RunService.PreRender:Connect(countDown)
 
 context.Parent = ReplicatedStorage
 gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")

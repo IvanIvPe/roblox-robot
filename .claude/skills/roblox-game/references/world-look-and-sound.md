@@ -53,7 +53,11 @@ candidates side by side, **labelled**, in the light of the game.
 
 - `AssetService:CreateEditableMesh()` takes corners, triangles, normals and colours per face. Then `CreateDataModelContentAsync` makes it
   fixed content that is light on memory, and `CreateMeshPartAsync` a MeshPart. Built on the server it arrives on the client. It is not saved with the
-  place: build it again at each start. A published game needs "Allow Mesh / Image APIs" switched on (not tried by us yet).
+  place: build it again at each start. Edit works without a setting, but Play in a place saved to Roblox says "EditableMesh is not accessible"
+  until the owner switches on "Allow Mesh / Image APIs" (Experience Settings, Security). Switched on, it works in Play (2026-12-25);
+  a published game was not tried by us yet.
+- Such a model is empty or half there for 1-3 s when it is first shown → a client loads these meshes only when it has to draw them, and
+  `ContentProvider:PreloadAsync` does nothing for them. Put a copy inside the camera's view but behind a wall, about 3 s earlier.
 - Hard-edged look: one normal for all three corners of a triangle, colours painted per face in three steps (top, side, underside).
 - Cartoon outline: the same solid grown by 0.1 studs along its corner normals, triangles reversed, near black, no shadow. Works on every
   piece by itself, unlike `Highlight`, which has a limit and draws one line around the whole model.

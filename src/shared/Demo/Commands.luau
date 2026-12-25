@@ -15,13 +15,15 @@ export type Command = {
 	inside: Enum.KeyCode?,
 	-- Works as long as it is pressed, and goes with the helm instead of its own message.
 	hold: boolean?,
+	-- Only on this client: opens the screen with the robots.
+	chooses: boolean?,
 }
 
 local Key = Enum.KeyCode
 local Commands: { Command } = {
 	{
 		name = "Attack",
-		text = "Drill punch",
+		text = "Punch",
 		on = "Fire!",
 		state = "Cannon",
 		key = Key.F,
@@ -38,7 +40,16 @@ local Commands: { Command } = {
 		inside = Key.MouseRightButton,
 		hold = true,
 	},
+	{ name = "Power", text = "Power", key = Key.R, pad = Key.ButtonR1, seat = "inside" },
 	{ name = "Cannon", text = "Open cannon", on = "Close cannon", key = Key.C, pad = Key.ButtonX },
+	{
+		name = "Choose",
+		text = "Choose robot",
+		key = Key.G,
+		pad = Key.DPadDown,
+		seat = "outside",
+		chooses = true,
+	},
 	{ name = "Fire", text = "Fire!", key = Key.F, pad = Key.ButtonR2, seat = "outside" },
 	{ name = "Come", text = "Come here", key = Key.V, pad = Key.ButtonY, seat = "outside" },
 	{ name = "Duel", text = "Robot duel", on = "Stop the duel", key = Key.B, pad = Key.DPadUp, seat = "outside" },

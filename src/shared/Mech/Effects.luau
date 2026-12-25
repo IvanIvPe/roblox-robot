@@ -1,14 +1,13 @@
 --!strict
--- What one mech does to the world around it on this client: light, snow, sparks, smoke, sound and shaking. Puppet says
--- when.
+-- What one mech does to the world around it on this client: light, snow, sparks, smoke, sound and shaking, and what its
+-- power looks like. Puppet says when.
 
 local Burst = require(script.Parent.Burst)
 local Fight = require(script.Parent.Fight)
 local Palette = require(script.Parent.Palette)
+local Robots = require(script.Parent.Robots)
 local Shake = require(script.Parent.Shake)
-local Shot = require(script.Parent.Shot)
 local Sounds = require(script.Parent.Sounds)
-local Themes = require(script.Parent.Themes)
 
 local Effects = {}
 Effects.__index = Effects
@@ -17,7 +16,8 @@ export type Fired = { at: number, target: Vector3, flight: number }
 -- `body` is where the mech is that it hits, if it hits one.
 type Flight = { from: Vector3, to: Vector3, start: number, length: number, body: (() -> Vector3)? }
 type Data = {
-	theme: Themes.Theme,
+	model: Model,
+	robot: Robots.Robot,
 	muzzle: BasePart,
 	intake: BasePart,
 	feet: { [string]: BasePart },
@@ -27,6 +27,7 @@ type Data = {
 	-- The lights go out when it falls: 1 is on.
 	power: number,
 	shown: number,
+	tinted: number,
 	on: boolean,
 	shield: number,
 	heat: number,
@@ -37,7 +38,7 @@ type Data = {
 	streak: Trail,
 	marker: BasePart,
 	focus: Part,
-	gather: ParticleEmitter,
+	motes: ParticleEmitter,
 	-- Sparks of energy: out of the mouth, and to all sides where the bolt hits.
 	blast: ParticleEmitter,
 	burst: ParticleEmitter,
@@ -58,14 +59,44 @@ type Data = {
 	sparkFlash: number,
 	spin: number,
 	voices: { [string]: Sounds.Voice },
+	-- The power: energy that gathers around the chest, then fire, the streaks of a dash, or the dome of the fortress.
+	chest: BasePart,
+	chestMiddle: Vector3,
+	aura: Part,
+	auraIn: ParticleEmitter,
+	auraLight: PointLight,
+	inferno: ParticleEmitter,
+	streaks: { Trail },
+	dome: Part,
+	gathering: boolean,
+	gathered: number,
+	breathing: boolean,
+	sinceShake: number,
+	fortress: number,
+	-- What hits left on it: how frozen it looks, 0 to 1, and whether it burns.
+	cold: number,
+	mist: ParticleEmitter,
+	flames: { ParticleEmitter },
+	burning: boolean,
+	-- The trails of the weapons, right and left, and whether they are drawn.
+	cuts: { Trail },
+	cutting: { boolean },
 	things: { Instance },
 }
 export type Effects = typeof(setmetatable({} :: Data, Effects))
 
 local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 local SPARK = "rbxasset://textures/particles/sparkles_main.dds"
+local FIRE = "rbxasset://textures/particles/fire_main.dds"
 local WHITE = Color3.new(1, 1, 1)
 local DARK = Color3.fromRGB(26, 28, 36)
+local ICE = Color3.fromRGB(170, 236, 255)
+local HOT = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 246, 200)),
+	ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 160, 40)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 30, 10)),
+})
+local DOME = 48
 local SHIELD, REST = 5, 6
 local POWER_OFF, POWER_ON = 0.9, 1.3
 local PARKED = CFrame.new(0, 20000, 0)
@@ -76,7 +107,7 @@ local function emitter(parent: Instance, texture: string, set: (ParticleEmitter)
 	local particles = Instance.new("ParticleEmitter")
 	particles.Texture = texture
 	particles.Enabled = false
-	particles.Color = ColorSequence.new(Palette.snow)
+	particles.Color = ColorSequence.new(Palette.Frost.snow)
 	particles.LightInfluence = 0.15
 	set(particles)
 	particles.Parent = parent
@@ -98,7 +129,8 @@ end
 -- Yields until the pieces and the snow are here.
 function Effects.new(model: Model): Effects
 	Burst.prepare()
-	local theme = Themes[model:GetAttribute("Theme") :: string]
+	local robot = Robots.of(model)
+	local size = robot.scale
 	local function piece(name: string): BasePart
 		return model:WaitForChild(name) :: BasePart
 	end
@@ -135,15 +167,136 @@ function Effects.new(model: Model): Effects
 	local core = snow.Core.glow:Clone() :: BasePart
 	local bolt = snow.Bolt.glow:Clone() :: BasePart
 	local marker = snow.Ring.glow:Clone() :: BasePart
-	marker.Color = theme.glow
-	core.Color, bolt.Color = theme.glow:Lerp(WHITE, 0.55), theme.glow:Lerp(WHITE, 0.55)
+	marker.Color = robot.glow
+	core.Color, bolt.Color = robot.glow:Lerp(WHITE, 0.55), robot.glow:Lerp(WHITE, 0.55)
 	for _, part in { core, bolt, marker } do
 		part.CastShadow = false
 		part.CFrame = PARKED
 		part.Parent = workspace
 	end
 
-	local gather = emitter(focus, SPARK, function(p)
+	local aura = holder("MechAura", 26 * size)
+	local auraIn = emitter(aura, SPARK, function(p)
+		p.Shape = Enum.ParticleEmitterShape.Sphere
+		p.ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward
+		p.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
+		p.Speed = NumberRange.new(26 * size, 32 * size)
+		p.Lifetime = NumberRange.new(0.3, 0.42)
+		p.Rate = 160
+		p.Orientation = Enum.ParticleOrientation.VelocityParallel
+		p.Squash = NumberSequence.new(1.6)
+		p.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.4, 2),
+			NumberSequenceKeypoint.new(1, 0.4),
+		})
+		p.Color = ColorSequence.new(robot.glow, WHITE)
+		p.LightEmission = 1
+		p.LockedToPart = true
+	end)
+	local mouthOfFire = Instance.new("Attachment")
+	mouthOfFire.Parent = aura
+	local inferno = emitter(mouthOfFire, FIRE, function(p)
+		local reach = robot.power.reach
+		p.EmissionDirection = Enum.NormalId.Front
+		p.SpreadAngle = Vector2.new(11, 11)
+		p.Rate = 150
+		p.Lifetime = NumberRange.new(0.45, 0.62)
+		p.Speed = NumberRange.new(reach * 1.75, reach * 2)
+		p.Drag = 0.8
+		p.Rotation = NumberRange.new(0, 360)
+		p.RotSpeed = NumberRange.new(-160, 160)
+		p.Size = NumberSequence.new(3.5, 13)
+		p.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.1),
+			NumberSequenceKeypoint.new(0.7, 0.35),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		p.Color = HOT
+		p.LightEmission = 0.85
+		p.LightInfluence = 0
+	end)
+	local chest = piece("Chest")
+	-- The middle of the part, seen from the joint of the piece.
+	local middle = (chest:WaitForChild("Joint") :: Motor6D).C1.Position * -1
+	local mist = emitter(chest, SMOKE, function(p)
+		p.Shape = Enum.ParticleEmitterShape.Box
+		p.Rate = 26
+		p.Lifetime = NumberRange.new(0.8, 1.5)
+		p.Speed = NumberRange.new(1, 4)
+		p.Acceleration = Vector3.new(0, -7, 0)
+		p.Rotation = NumberRange.new(0, 360)
+		p.Size = NumberSequence.new(3, 8)
+		p.Transparency = NumberSequence.new(0.55, 1)
+		p.Color = ColorSequence.new(ICE)
+		p.LightEmission = 0.3
+	end)
+	local flames = {}
+	for i, name in { "Chest", "ShoulderR", "ShoulderL", "Backpack" } do
+		flames[i] = emitter(piece(name), FIRE, function(p)
+			p.Shape = Enum.ParticleEmitterShape.Box
+			p.EmissionDirection = Enum.NormalId.Top
+			p.Rate = 22
+			p.Lifetime = NumberRange.new(0.4, 0.8)
+			p.Speed = NumberRange.new(6, 13)
+			p.Acceleration = Vector3.new(0, 12, 0)
+			p.Rotation = NumberRange.new(0, 360)
+			p.Size = NumberSequence.new(4.2, 0.6)
+			p.Transparency = NumberSequence.new(0.15, 1)
+			p.Color = HOT
+			p.LightEmission = 0.9
+			p.LightInfluence = 0
+		end)
+	end
+
+	-- A ribbon behind a part, between two places on it.
+	local function ribbon(part: BasePart, from: Vector3, to: Vector3, life: number): Trail
+		local trail = Instance.new("Trail")
+		local tips = {}
+		for i, place in { from, to } do
+			local attachment = Instance.new("Attachment")
+			attachment.Position = place
+			attachment.Parent = part
+			tips[i] = attachment
+		end
+		trail.Attachment0, trail.Attachment1 = tips[1], tips[2]
+		trail.Lifetime = life
+		trail.LightEmission, trail.LightInfluence = 1, 0
+		trail.Color = ColorSequence.new(robot.glow:Lerp(WHITE, 0.6), robot.glow)
+		trail.Transparency = NumberSequence.new(0.25, 1)
+		trail.Enabled = false
+		trail.Parent = part
+		return trail
+	end
+	local streaks = {}
+	if robot.power.kind == "dash" then
+		for _, name in { "Chest", "Head", "ShoulderR", "ShoulderL", "ShinR", "ShinL", "HandL" } do
+			local part = piece(name)
+			local streak = ribbon(part, Vector3.yAxis * 1.4, Vector3.yAxis * -1.4, 0.38)
+			streak.FaceCamera = true
+			streak.WidthScale = NumberSequence.new(1, 0.1)
+			table.insert(streaks, streak)
+		end
+	end
+	local cuts = {}
+	if robot.punch.style ~= "thrust" then
+		for _, name in { "Drill1", "BladeL" } do
+			local part = model:FindFirstChild(name) :: BasePart?
+			if part then
+				-- The outer half of the weapon.
+				local half = part.Size.Y / 2
+				table.insert(cuts, ribbon(part, Vector3.yAxis * (half * 0.1), Vector3.yAxis * -half, 0.2))
+			end
+		end
+	end
+
+	local dome = holder("MechDome", 1)
+	dome.Shape = Enum.PartType.Ball
+	dome.Material = Enum.Material.ForceField
+	dome.Color = robot.glow
+	dome.CastShadow = false
+
+	local motes = emitter(focus, SPARK, function(p)
 		p.Shape = Enum.ParticleEmitterShape.Sphere
 		p.ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward
 		p.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
@@ -155,7 +308,7 @@ function Effects.new(model: Model): Effects
 			NumberSequenceKeypoint.new(0.4, 0.9),
 			NumberSequenceKeypoint.new(1, 0.2),
 		})
-		p.Color = ColorSequence.new(theme.glow, WHITE)
+		p.Color = ColorSequence.new(robot.glow, WHITE)
 		p.LightEmission = 0.8
 		p.LockedToPart = true
 	end)
@@ -169,7 +322,7 @@ function Effects.new(model: Model): Effects
 			p.Orientation = Enum.ParticleOrientation.VelocityParallel
 			p.Squash = NumberSequence.new(2)
 			p.Size = NumberSequence.new(2.4, 0)
-			p.Color = ColorSequence.new(WHITE, theme.glow)
+			p.Color = ColorSequence.new(WHITE, robot.glow)
 			p.LightEmission = 1
 			p.LightInfluence = 0
 		end)
@@ -182,7 +335,7 @@ function Effects.new(model: Model): Effects
 		p.SpreadAngle = Vector2.new(180, 180)
 		p.Rotation = NumberRange.new(0, 360)
 		p.Size = NumberSequence.new(1.6, 0)
-		p.Color = ColorSequence.new(WHITE, theme.glow)
+		p.Color = ColorSequence.new(WHITE, robot.glow)
 		p.LightEmission = 0.9
 	end)
 	local streak = Instance.new("Trail")
@@ -197,7 +350,7 @@ function Effects.new(model: Model): Effects
 	streak.FaceCamera = true
 	streak.Lifetime = 0.28
 	streak.LightEmission, streak.LightInfluence = 1, 0
-	streak.Color = ColorSequence.new(theme.glow:Lerp(WHITE, 0.5), theme.glow)
+	streak.Color = ColorSequence.new(robot.glow:Lerp(WHITE, 0.5), robot.glow)
 	streak.Transparency = NumberSequence.new(0.1, 1)
 	streak.WidthScale = NumberSequence.new(1, 0.2)
 	streak.Enabled = false
@@ -210,7 +363,7 @@ function Effects.new(model: Model): Effects
 		p.SpreadAngle = Vector2.new(75, 75)
 		p.EmissionDirection = Enum.NormalId.Top
 		p.Size = NumberSequence.new(1.1, 0.3)
-		p.Color = ColorSequence.new(theme.snow)
+		p.Color = ColorSequence.new(robot.snow)
 		p.Transparency = NumberSequence.new(0, 1)
 		p.LightEmission = 0.5
 	end)
@@ -258,7 +411,7 @@ function Effects.new(model: Model): Effects
 	local function lamp(parent: Instance, range: number): PointLight
 		local light = Instance.new("PointLight")
 		-- Nearly white: pure ice blue turns the orange armour yellow.
-		light.Color = theme.glow:Lerp(WHITE, 0.7)
+		light.Color = robot.glow:Lerp(WHITE, 0.7)
 		light.Range = range
 		light.Brightness = 0
 		light.Parent = parent
@@ -283,6 +436,16 @@ function Effects.new(model: Model): Effects
 			Drill = muzzle,
 			Hit = sparkPlace,
 			Clang = sparkPlace,
+			Whoosh = muzzle,
+			Slash = muzzle,
+			Quake = hitPlace,
+			Nova = chest,
+			Flame = aura,
+			Dash = chest,
+			Fortress = chest,
+			Zap = hitPlace,
+			Burn = chest,
+			Freeze = chest,
 			Off = intake,
 			On = intake,
 		} :: { [string]: BasePart }
@@ -292,7 +455,8 @@ function Effects.new(model: Model): Effects
 
 	return setmetatable(
 		{
-			theme = theme,
+			model = model,
+			robot = robot,
 			muzzle = muzzle,
 			intake = intake,
 			feet = feet,
@@ -300,6 +464,7 @@ function Effects.new(model: Model): Effects
 			lit = { 0, 0, 0, 0, 0, 0 },
 			power = 1,
 			shown = 1,
+			tinted = 0,
 			on = true,
 			shield = 0,
 			heat = 0,
@@ -310,7 +475,7 @@ function Effects.new(model: Model): Effects
 			streak = streak,
 			marker = marker,
 			focus = focus,
-			gather = gather,
+			motes = motes,
 			blast = blast,
 			burst = burst,
 			trail = trail,
@@ -329,7 +494,26 @@ function Effects.new(model: Model): Effects
 			sparkFlash = 0,
 			spin = 0,
 			voices = voices,
-			things = { focus, hitPlace, sparkPlace, core, bolt, marker },
+			chest = chest,
+			chestMiddle = middle,
+			aura = aura,
+			auraIn = auraIn,
+			auraLight = lamp(aura, 60),
+			inferno = inferno,
+			streaks = streaks,
+			dome = dome,
+			gathering = false,
+			gathered = 0,
+			breathing = false,
+			sinceShake = 0,
+			fortress = 0,
+			cold = 0,
+			mist = mist,
+			flames = flames,
+			burning = false,
+			cuts = cuts,
+			cutting = { false, false },
+			things = { focus, hitPlace, sparkPlace, core, bolt, marker, aura, dome },
 		} :: Data,
 		Effects
 	)
@@ -338,7 +522,7 @@ end
 -- The mouth of the barrel, with the shot along its -Z.
 local function mouth(self: Effects): CFrame
 	local frame = self.muzzle.CFrame
-	return CFrame.lookAlong(frame.Position - frame.UpVector * 1.2, -frame.UpVector)
+	return CFrame.lookAlong(frame.Position - frame.UpVector * (1.2 * self.robot.scale), -frame.UpVector)
 end
 
 -- `felt` is how much of the shaking the camera gets, 0 to 1.
@@ -374,20 +558,20 @@ end
 
 function Effects.charge(self: Effects)
 	Sounds.play(self.voices.Charge)
-	self.gather.Enabled = true
+	self.motes.Enabled = true
 end
 
 -- `body` says where the mech is that the bolt hits; without it the bolt goes into the ground.
 function Effects.fire(self: Effects, shot: Fired, body: (() -> Vector3)?)
 	local out = mouth(self)
-	self.gather.Enabled = false
+	self.motes.Enabled = false
 	Sounds.stop(self.voices.Charge)
 	Sounds.play(self.voices.Fire)
 	Sounds.play(self.voices.Blast)
 	Shake.hit(out.Position, 0.75, 220)
 
-	Burst.ring(out * CFrame.Angles(math.pi / 2, 0, 0), 1.5, 11, 0.42, self.theme.glow)
-	Burst.ring(out * CFrame.Angles(math.pi / 2, 0, 0) + out.LookVector * 5, 1, 6.5, 0.3, self.theme.glow)
+	Burst.ring(out * CFrame.Angles(math.pi / 2, 0, 0), 1.5, 11, 0.42, self.robot.glow)
+	Burst.ring(out * CFrame.Angles(math.pi / 2, 0, 0) + out.LookVector * 5, 1, 6.5, 0.3, self.robot.glow)
 	self.focus.CFrame = out
 	self.blast:Emit(46)
 
@@ -413,7 +597,7 @@ function Effects.hit(self: Effects, position: Vector3, way: Vector3, ground: num
 	self.trail.Enabled, self.streak.Enabled = false, false
 	self.bolt.CFrame = PARKED
 	self.hitPlace.CFrame = CFrame.new(position + Vector3.yAxis * 2)
-	local snow, glow = self.theme.snow, self.theme.glow
+	local snow, glow, radius = self.robot.snow, self.robot.glow, self.robot.shot.radius
 	if ground then
 		for _ = 1, 9 do
 			local side = Vector3.new(math.random() - 0.5, math.random() * 0.8, math.random() - 0.5) * 60
@@ -421,33 +605,172 @@ function Effects.hit(self: Effects, position: Vector3, way: Vector3, ground: num
 		end
 		local across = CFrame.lookAlong(position - way * 5, way) * CFrame.Angles(math.pi / 2, 0, 0)
 		Burst.ring(across, 2, 17, 0.4, glow)
-		Burst.ring(CFrame.new(position.X, ground + 0.6, position.Z), 3, Shot.RADIUS * 1.4, 0.5, glow)
+		Burst.ring(CFrame.new(position.X, ground + 0.6, position.Z), 3, radius * 1.4, 0.5, glow)
 	else
 		Burst.splash(position, 1, snow)
-		Burst.mound(position, Shot.RADIUS * 0.85, 6, snow)
-		Burst.ring(CFrame.new(position + Vector3.yAxis * 0.6), 3, Shot.RADIUS * 1.7, 0.55, glow)
+		Burst.mound(position, radius * 0.85, 6, snow)
+		Burst.ring(CFrame.new(position + Vector3.yAxis * 0.6), 3, radius * 1.7, 0.55, glow)
 	end
 	self.burst:Emit(70)
 	self.flakes:Emit(if ground then 20 else 60)
 	self.hitFlash = 1
+	if self.robot.shot.shock then
+		Sounds.play(self.voices.Zap)
+	end
 	Sounds.play(self.voices.Crash)
 	Sounds.play(self.voices.Snow)
 	Shake.hit(position, 0.9, 200)
 end
 
 function Effects.punch(self: Effects)
-	Sounds.play(self.voices.Drill)
+	if self.robot.punch.style == "thrust" then
+		Sounds.play(self.voices.Drill)
+	end
+end
+
+-- Every step: how far the right and the left arm are thrown forward. The weapons draw their trails.
+function Effects.swing(self: Effects, right: number, left: number)
+	for i, amount in { right, left } do
+		local on = amount > 0.12
+		if on ~= self.cutting[i] then
+			self.cutting[i] = on
+			local trail = self.cuts[i]
+			if trail then
+				trail.Enabled = on
+				if on then
+					Sounds.play(if self.robot.punch.style == "slash" then self.voices.Slash else self.voices.Whoosh)
+				end
+			end
+		end
+	end
+end
+
+-- The moment a punch hits, whether somebody is there or not. The mech stands on `root`.
+function Effects.strike(self: Effects, root: CFrame)
+	if self.robot.punch.style ~= "smash" then
+		return
+	end
+	-- The hammer comes down in front of the feet, and a wave runs over the ground.
+	local size = self.robot.scale
+	local place = root * Vector3.new(1.5 * size, 0.6, -18 * size)
+	self.hitPlace.CFrame = CFrame.new(place)
+	Burst.splash(place, 0.8, self.robot.snow)
+	Burst.ring(CFrame.new(place), 3, self.robot.punch.reach, 0.5, self.robot.glow)
+	Burst.ring(CFrame.new(place), 2, self.robot.punch.reach * 0.6, 0.7, WHITE)
+	self.hitFlash = 0.8
+	Sounds.play(self.voices.Quake)
+	Shake.hit(place, 0.85, 190)
+end
+
+-- The power gathers.
+function Effects.gather(self: Effects)
+	self.gathering = true
+	self.auraIn.Enabled = true
+	if self.robot.power.kind == "fortress" then
+		Sounds.play(self.voices.Fortress)
+	end
+end
+
+-- It breaks loose. The mech stands on `root`.
+function Effects.release(self: Effects, root: CFrame)
+	local robot, rules = self.robot, self.robot.power
+	local size, ground = robot.scale, root.Position + Vector3.yAxis * 0.6
+	self.gathering = false
+	self.auraIn.Enabled = false
+	if rules.kind == "nova" then
+		for i, share in { 1, 0.8, 0.5 } do
+			Burst.ring(
+				CFrame.new(ground + Vector3.yAxis * (i * 1.5)),
+				5,
+				rules.reach * share * 1.1,
+				0.42 + 0.1 * i,
+				robot.glow
+			)
+		end
+		for i = 1, 30 do
+			local angle = (i + math.random()) / 30 * 2 * math.pi
+			local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+			Burst.puff(
+				ground + out * 7 + Vector3.yAxis * 2,
+				out * (95 + 40 * math.random()) + Vector3.yAxis * 6,
+				2.6 + 2 * math.random(),
+				0.7 + 0.4 * math.random(),
+				if i % 3 == 0 then ICE else nil
+			)
+			if i % 2 == 0 then
+				local far = rules.reach * (0.25 + 0.6 * math.random())
+				Burst.chunk(
+					ground + out * far,
+					Vector3.yAxis * (22 + 24 * math.random()) + out * 8,
+					0.6 + 0.9 * math.random(),
+					1.1,
+					root.Y,
+					robot.glow
+				)
+			end
+		end
+		Sounds.play(self.voices.Nova)
+		Shake.hit(ground, 0.8, 190)
+	elseif rules.kind == "inferno" then
+		self.breathing = true
+		self.inferno.Enabled = true
+		Sounds.play(self.voices.Flame)
+	elseif rules.kind == "dash" then
+		for _, streak in self.streaks do
+			streak:Clear()
+			streak.Enabled = true
+		end
+		local behind = CFrame.lookAlong(ground + Vector3.yAxis * (18 * size), root.LookVector)
+			* CFrame.Angles(math.pi / 2, 0, 0)
+		Burst.ring(behind, 4, 19 * size, 0.45, robot.glow)
+		Burst.ring(behind + root.LookVector * 14, 3, 12 * size, 0.4, WHITE)
+		for i = 1, 10 do
+			local side = root.RightVector * (math.random() - 0.5) * 10
+			Burst.puff(ground + side, -root.LookVector * (30 + 6 * i) + side * 3, 1.8, 0.6)
+		end
+		task.delay(rules.till - rules.release, function()
+			for _, streak in self.streaks do
+				streak.Enabled = false
+			end
+		end)
+		Sounds.play(self.voices.Dash)
+		Shake.hit(ground, 0.5, 170)
+	else
+		Burst.ring(CFrame.new(ground), 4, 30 * size, 0.5, robot.glow)
+		for i = 1, 14 do
+			local angle = (i + math.random()) / 14 * 2 * math.pi
+			local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+			Burst.puff(ground + out * 6, out * 34 + Vector3.yAxis * 4, 1.6 + math.random(), 0.8)
+		end
+		Sounds.play(self.voices.Lock)
+		Shake.hit(ground, 0.6, 170)
+	end
+end
+
+-- The power is over, or it was stopped.
+function Effects.calm(self: Effects)
+	self.gathering = false
+	self.auraIn.Enabled = false
+	if self.breathing then
+		self.breathing = false
+		self.inferno.Enabled = false
+		Sounds.stop(self.voices.Flame)
+	end
 end
 
 -- The body or the shield is hit at `position` and thrown along `way`.
-function Effects.hurt(self: Effects, position: Vector3, way: Vector3, strength: number, blocked: boolean)
+function Effects.hurt(self: Effects, position: Vector3, way: Vector3, strength: number, blocked: boolean, kind: string)
 	self.sparkPlace.CFrame = CFrame.lookAlong(position, -way)
 	self.sparks:Emit(math.round((if blocked then 26 else 48) * strength) + 6)
 	self.sparkFlash = 1
+	-- A power can hit many times in a second, and has its own sound.
+	local loud = kind ~= "power" or strength > 0.45
 	local across = self.sparkPlace.CFrame * CFrame.Angles(math.pi / 2, 0, 0)
 	if blocked then
-		Burst.ring(across, 3, 12, 0.35, self.theme.glow)
-		Sounds.play(self.voices.Clang)
+		Burst.ring(across, 3, 12, 0.35, self.robot.glow)
+		if loud then
+			Sounds.play(self.voices.Clang)
+		end
 		Shake.hit(position, 0.35, 150)
 		return
 	end
@@ -456,15 +779,17 @@ function Effects.hurt(self: Effects, position: Vector3, way: Vector3, strength: 
 	for _ = 1, math.round(7 * strength) do
 		local side = Vector3.new(math.random() - 0.5, math.random() * 0.9, math.random() - 0.5) * 50
 		local size = 0.3 + 0.45 * math.random()
-		Burst.chunk(position, side - way * 14, size, 0.9 + 0.6 * math.random(), floor, self.theme.bar)
+		Burst.chunk(position, side - way * 14, size, 0.9 + 0.6 * math.random(), floor, self.robot.bar)
 	end
-	Sounds.play(self.voices.Hit, 0.55 + 0.45 * strength)
+	if loud then
+		Sounds.play(self.voices.Hit, 0.55 + 0.45 * strength)
+	end
 	Shake.hit(position, 0.62 * strength, 170)
 end
 
 -- A charge that never becomes a shot.
 function Effects.cancel(self: Effects)
-	self.gather.Enabled = false
+	self.motes.Enabled = false
 	Sounds.stop(self.voices.Charge)
 	self.core.CFrame = PARKED
 end
@@ -497,8 +822,73 @@ function Effects.wounds(self: Effects, health: number)
 	self.smoke.Rate = 7 + 20 * math.max(1 - health / Fight.HURT, 0)
 end
 
--- Every frame. `charge` is 0 to 1 while the cannon fills up.
-function Effects.update(self: Effects, dt: number, now: number, charge: number, target: Vector3?, guard: boolean)
+-- What the power looks like, and what hits have left on the mech, which stands on `root`.
+local function updatePower(self: Effects, dt: number, now: number, root: CFrame)
+	local model, size = self.model, self.robot.scale
+	local ease = 1 - math.exp(-dt * 8)
+	self.gathered += ((if self.gathering or self.breathing then 1 else 0) - self.gathered) * ease
+	if self.gathered > 0.01 then
+		-- Where the reactor is now, looking where the mech looks.
+		local chest = self.chest
+		local reactor = chest.CFrame * (self.robot.reactor * size - self.chestMiddle)
+		self.aura.CFrame = CFrame.lookAlong(reactor, chest.CFrame.LookVector * Vector3.new(1, 0.35, 1))
+		self.auraLight.Brightness = self.gathered * (if self.breathing then 3 + math.noise(now * 9 % 1000) else 1.5)
+	elseif self.aura.Position.Y < 10000 then
+		self.auraLight.Brightness = 0
+		self.aura.CFrame = PARKED
+	end
+	if self.breathing then
+		self.sinceShake += dt
+		if self.sinceShake > 0.14 then
+			self.sinceShake = 0
+			Shake.hit(self.aura.Position, 0.3, 140)
+		end
+	end
+
+	-- The dome springs up and goes out again.
+	local fortress = now < (model:GetAttribute("FortressUntil") :: number)
+	self.fortress += ((if fortress then 1 else 0) - self.fortress) * ease
+	if self.fortress > 0.02 then
+		self.dome.Size = Vector3.one * (DOME * size * (0.7 + 0.3 * self.fortress))
+		self.dome.Transparency = 1 - self.fortress * (0.55 + 0.45 * self.sparkFlash)
+		self.dome.CFrame = root * CFrame.new(0, 17 * size, 0)
+	elseif self.dome.Position.Y < 10000 then
+		self.dome.Transparency = 1
+		self.dome.CFrame = PARKED
+	end
+
+	local frozen = now < (model:GetAttribute("ChillUntil") :: number)
+	if frozen and not self.mist.Enabled then
+		Sounds.play(self.voices.Freeze)
+	end
+	self.mist.Enabled = frozen
+	self.cold += ((if frozen then 1 else 0) - self.cold) * ease
+
+	local burning = model:GetAttribute("Burning") == true
+	if burning ~= self.burning then
+		self.burning = burning
+		for _, flame in self.flames do
+			flame.Enabled = burning
+		end
+		if burning then
+			Sounds.play(self.voices.Burn)
+		else
+			Sounds.stop(self.voices.Burn)
+		end
+	end
+end
+
+-- Every frame. `charge` is 0 to 1 while the cannon fills up; the mech stands on `root`.
+function Effects.update(
+	self: Effects,
+	dt: number,
+	now: number,
+	charge: number,
+	target: Vector3?,
+	guard: boolean,
+	root: CFrame
+)
+	updatePower(self, dt, now, root)
 	self.spin += dt * (3 + 9 * charge)
 	self.flash = math.max(self.flash - dt * 5, 0)
 	self.hitFlash = math.max(self.hitFlash - dt * 3.2, 0)
@@ -512,8 +902,11 @@ function Effects.update(self: Effects, dt: number, now: number, charge: number, 
 	if shown > 0 and shown < 1 then
 		shown = math.clamp(shown + 1.3 * math.noise(now * 16 % 1000, 3.7), 0, 1)
 	end
-	local dimmed = shown ~= self.shown
-	self.shown = shown
+	-- Ice takes the colour out of the lights.
+	local cold = math.round(self.cold * 20) / 20
+	local dimmed = shown ~= self.shown or cold ~= self.tinted
+	self.shown, self.tinted = shown, cold
+	local color = self.robot.glow:Lerp(ICE, 0.75 * cold)
 
 	-- The light runs from the elbow to the mouth, then cools down.
 	for i, group in self.glows do
@@ -523,12 +916,14 @@ function Effects.update(self: Effects, dt: number, now: number, charge: number, 
 		if i == SHIELD then
 			value = math.round(self.shield * 50) / 50
 		elseif i == REST then
-			value = 0
+			-- They flare up with the power.
+			value = math.round(math.max(self.gathered * (0.7 + 0.3 * math.sin(now * 30)), self.fortress * 0.5) * 20)
+				/ 20
 		end
 		if value ~= self.lit[i] or dimmed then
 			self.lit[i] = value
 			for _, part in group do
-				part.Color = DARK:Lerp(self.theme.glow:Lerp(WHITE, value * 0.75), shown)
+				part.Color = DARK:Lerp(color:Lerp(WHITE, value * 0.75), shown)
 			end
 		end
 	end
@@ -539,14 +934,14 @@ function Effects.update(self: Effects, dt: number, now: number, charge: number, 
 	local flight = self.flight
 	if charge > 0 then
 		local out = mouth(self)
-		local radius = CORE * charge ^ 0.7 * (1 + 0.09 * math.sin(now * 45) * charge)
+		local radius = self.robot.scale * CORE * charge ^ 0.7 * (1 + 0.09 * math.sin(now * 45) * charge)
 		local place = out.Position + out.LookVector * (radius * 0.6)
 		self.focus.CFrame = CFrame.new(place)
 		self.core.Size = self.coreSize * radius
 		self.core.CFrame = CFrame.new(place) * CFrame.Angles(self.spin, self.spin * 0.6, 0)
 		if target then
 			-- Shows where it will land.
-			local ring = 15 - 9 * charge
+			local ring = self.robot.shot.radius * (1 - 0.6 * charge)
 			self.marker.Size = Vector3.new(ring * 2, 0.25, ring * 2)
 			self.marker.Transparency = 0.75 - 0.6 * charge
 			self.marker.CFrame = CFrame.new(target + Vector3.yAxis * 0.3)

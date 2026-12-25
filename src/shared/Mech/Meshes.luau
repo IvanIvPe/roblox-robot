@@ -6,7 +6,6 @@ local AssetService = game:GetService("AssetService")
 
 local Palette = require(script.Parent.Palette)
 local Shape = require(script.Parent.Shape)
-local Themes = require(script.Parent.Themes)
 
 local Meshes = {}
 
@@ -15,11 +14,10 @@ local SNOW_TOP, SNOW_SIDE, SNOW_UNDER =
 	Color3.fromRGB(250, 253, 255), Color3.fromRGB(214, 230, 247), Color3.fromRGB(163, 198, 234)
 
 -- Light painted into the armour in three steps, like a cartoon, on top of the real light.
-local function shade(color: Color3, normal: Vector3, theme: Themes.Theme): Color3
-	if color == Palette.snow then
+local function shade(color: Color3, normal: Vector3): Color3
+	if color == Palette.Frost.snow then
 		return if normal.Y > 0.45 then SNOW_TOP elseif normal.Y > -0.35 then SNOW_SIDE else SNOW_UNDER
 	end
-	color = if theme.paint then theme.paint(color) else color
 	local k = if normal.Y > 0.3 then 1.14 elseif normal.Y > -0.18 then 0.98 else 0.66
 	return Color3.new(math.min(color.R * k, 1), math.min(color.G * k, 1), math.min(color.B * k, 1))
 end
@@ -79,7 +77,7 @@ end
 
 type Kind = "paint" | "glow" | "line"
 
-local function make(solids: { Shape.Solid }, kind: Kind, theme: Themes.Theme): (MeshPart, Vector3, number)
+local function make(solids: { Shape.Solid }, kind: Kind, light: Color3): (MeshPart, Vector3, number)
 	local corners = {}
 	for i, solid in solids do
 		corners[i] = if kind == "line" then grown(solid) else solid.points
@@ -108,7 +106,7 @@ local function make(solids: { Shape.Solid }, kind: Kind, theme: Themes.Theme): (
 			local face = mesh:AddTriangle(ids[t.a], ids[b], ids[c])
 			local normalId = mesh:AddNormal(normal)
 			mesh:SetFaceNormals(face, { normalId, normalId, normalId })
-			local color = if kind == "paint" then shade(t.color, normal, theme) else Color3.new(1, 1, 1)
+			local color = if kind == "paint" then shade(t.color, normal) else Color3.new(1, 1, 1)
 			local colorId = colors[color]
 			if not colorId then
 				colorId = mesh:AddColor(color, 1)
@@ -133,7 +131,7 @@ local function make(solids: { Shape.Solid }, kind: Kind, theme: Themes.Theme): (
 	part.Massless = true
 	if kind == "glow" then
 		part.Material = Enum.Material.Neon
-		part.Color = theme.glow
+		part.Color = light
 		part.CastShadow = false
 	elseif kind == "line" then
 		part.Color = Palette.line
@@ -146,29 +144,16 @@ end
 
 export type Part = { part: MeshPart, center: Vector3, kind: string, count: number }
 
--- The parts of one piece. `center` is where the middle of the part lies in the frame of the piece. `twin` are the parts of
--- the same piece in another theme: their lights and dark lines have the same shape, so those meshes are used again.
-function Meshes.build(shape: Shape.Shape, theme: Themes.Theme?, twin: { Part }?): ({ Part }, number)
-	local colors = theme or Themes.Frost
+-- The parts of one piece, with lights of the colour `light`. `center` is where the middle of the part lies in the frame of
+-- the piece.
+function Meshes.build(shape: Shape.Shape, light: Color3): ({ Part }, number)
 	local parts: { Part } = {}
 	local triangles = 0
 	local function add(solids: { Shape.Solid }, kind: Kind)
 		if #solids == 0 then
 			return
 		end
-		if kind ~= "paint" and twin then
-			for _, entry in twin do
-				if entry.kind == kind then
-					local part = entry.part:Clone()
-					part:ClearAllChildren()
-					part.Color = if kind == "glow" then colors.glow else part.Color
-					table.insert(parts, { part = part, center = entry.center, kind = kind, count = entry.count })
-					triangles += entry.count
-					return
-				end
-			end
-		end
-		local part, center, count = make(solids, kind, colors)
+		local part, center, count = make(solids, kind, light)
 		table.insert(parts, { part = part, center = center, kind = kind, count = count })
 		triangles += count
 	end

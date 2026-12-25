@@ -1,11 +1,11 @@
 --!strict
--- The computer in a mech. It holds the same things as a driver (where to go, what to aim at, shield, cannon, punch), so it
--- can do nothing that a player can't. How good it is, is written at the top.
+-- The computer in a mech. It holds the same things as a driver (where to go, what to aim at, shield, cannon, punch, power),
+-- so it can do nothing that a player can't. How good it is, is written at the top.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Fight = require(Shared.Mech.Fight)
-local Shot = require(Shared.Mech.Shot)
 
+local Clock = require(script.Parent.Clock)
 local Fighter = require(script.Parent.Fighter)
 
 local Brain = {}
@@ -14,7 +14,7 @@ Brain.__index = Brain
 -- Seconds between two thoughts, and how late it sees what the enemy starts.
 local THINK = 0.1
 local REACTION = 0.17
--- How often it raises the shield against a punch it sees, and how often it blocks or runs from a shot.
+-- How often it raises the shield against a punch or a power it sees, and how often it blocks or runs from a shot.
 local BLOCKS_PUNCH, BLOCKS_SHOT, RUNS_FROM_SHOT = 0.45, 0.3, 0.4
 -- Studs it aims beside a walking enemy at most.
 local MISS = 9
@@ -22,7 +22,10 @@ local MISS = 9
 local NEAR, FAR = 46, 90
 -- After shooting it nearly always runs up to punch, and after punching it often goes back to shooting.
 local RUSHES, SHOOTS = 0.85, 0.65
-local PUNCH_FROM = 26
+-- It punches from this much nearer than the punch reaches.
+local PUNCH_ROOM = 4
+-- How likely it is to use its power in one thought, when that would hit.
+local POWER_CHANCE = 0.16
 
 local FLAT = Vector3.new(1, 0, 1)
 
@@ -41,6 +44,7 @@ type Data = {
 	dodge: Vector3,
 	-- The attacks it has decided about already.
 	seenPunch: any,
+	seenPower: any,
 	seenShot: any,
 	-- How well it leads the next shot, 0 to 1, and how far beside it aims.
 	lead: number,
@@ -68,6 +72,7 @@ function Brain.new(me: Fighter.Fighter, foe: Fighter.Fighter): Brain
 			dodgeUntil = 0,
 			dodge = Vector3.zero,
 			seenPunch = nil,
+			seenPower = nil,
 			seenShot = nil,
 			lead = 0.5,
 			miss = Vector3.zero,
@@ -82,7 +87,7 @@ end
 
 function Brain.pause(self: Brain, seconds: number)
 	-- Not both at the same moment.
-	self.pauseUntil = os.clock() + seconds + math.random() * 1.2
+	self.pauseUntil = Clock.now() + seconds + math.random() * 1.2
 	self.fresh = true
 end
 
@@ -98,20 +103,28 @@ end
 -- What the enemy starts: shield up, out of the way, or nothing.
 local function defend(self: Brain, now: number, way: Vector3, distance: number)
 	local me, foe = self.me, self.foe
-	local serverNow = workspace:GetServerTimeNow()
-	local punch = foe.punch
-	if punch and punch ~= self.seenPunch and serverNow - punch.at > REACTION then
+	local punch, power = foe.punch, foe.power
+	if punch and punch ~= self.seenPunch and now - punch.at > REACTION then
 		self.seenPunch = punch
-		if distance < Fight.PUNCH_REACH + 5 and math.random() < BLOCKS_PUNCH then
-			self.guardUntil = now + 0.7 + math.random() * 0.5
+		local hits = foe.robot.punch.hits
+		if distance < foe.robot.punch.reach + 5 and math.random() < BLOCKS_PUNCH then
+			self.guardUntil = punch.at + hits[#hits] + 0.25 + math.random() * 0.5
+		end
+	end
+	if power and power ~= self.seenPower and now - power.at > REACTION then
+		self.seenPower = power
+		local rules = foe.robot.power
+		local far = rules.reach + (rules.speed or 0) * (rules.till - rules.release)
+		if rules.kind ~= "fortress" and distance < far + 5 and math.random() < BLOCKS_PUNCH then
+			self.guardUntil = power.at + rules.till + 0.2
 		end
 	end
 	local shot = foe.shot
-	if shot and shot ~= self.seenShot and serverNow > shot.at - Shot.CHARGE + REACTION then
+	if shot and shot ~= self.seenShot and now > shot.at - foe.robot.shot.charge + REACTION then
 		self.seenShot = shot
-		if Fight.shotDamage(shot.target, me.pilot.position) > 0 then
+		if Fight.shotDamage(foe.robot.shot, shot.target, me.pilot.position) > 0 then
 			local roll = math.random()
-			local lands = shot.at + shot.flight - serverNow
+			local lands = shot.at + shot.flight - now
 			if roll < BLOCKS_SHOT then
 				self.guardUntil = now + lands + 0.2
 			elseif roll < BLOCKS_SHOT + RUNS_FROM_SHOT then
@@ -120,6 +133,27 @@ local function defend(self: Brain, now: number, way: Vector3, distance: number)
 			end
 		end
 	end
+end
+
+-- Whether its power would do something now.
+local function useful(self: Brain, now: number, way: Vector3, distance: number): boolean
+	local me, foe = self.me, self.foe
+	local rules = me.robot.power
+	if now < me.powerAgain or me.punch or me.power or me.shot or me.pilot.stun > 0 then
+		return false
+	end
+	if rules.kind == "fortress" then
+		return distance < 80 and (foe.shot ~= nil or foe.punch ~= nil or foe.power ~= nil or distance < NEAR)
+	elseif foe.guard then
+		return false
+	elseif rules.kind == "nova" then
+		return distance < rules.reach * 0.85
+	elseif rules.kind == "inferno" then
+		return distance < rules.reach * 0.75
+	end
+	-- The dash: as far as it goes, and not when it already stands there.
+	local far = rules.reach + (rules.speed or 0) * (rules.till - rules.release)
+	return distance > rules.reach and distance < far * 0.9 and way:Dot(me.pilot:root().LookVector) > 0.5
 end
 
 local function think(self: Brain, now: number)
@@ -144,6 +178,19 @@ local function think(self: Brain, now: number)
 		-- Without the cannon it is quick.
 		me:setCannon(false)
 		me.move = self.dodge
+		return
+	end
+
+	if useful(self, now, way, distance) and math.random() < POWER_CHANCE then
+		me.aim = foe.pilot.position
+		me:special()
+		-- The next thing is a punch: the enemy is frozen, or right in front of it.
+		self.plan, self.left, self.planUntil = "rush", math.random(1, 2), now + 8
+		return
+	end
+	if me.power or me.next == "power" then
+		me.aim = foe.pilot.position
+		me.move = way
 		return
 	end
 
@@ -176,7 +223,7 @@ local function think(self: Brain, now: number)
 			self.miss = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 2 * MISS
 		else
 			local quick = math.min(foe.pilot:velocity().Magnitude / 8, 1)
-			local ahead = foe.pilot:velocity() * (Shot.CHARGE * self.lead)
+			local ahead = foe.pilot:velocity() * (me.robot.shot.charge * self.lead)
 			me:aimAt(foe.pilot.position + ahead + self.miss * quick)
 			if self.left > 0 and not me.firing and not me.shot then
 				me:fire()
@@ -189,7 +236,7 @@ local function think(self: Brain, now: number)
 		end
 		me:setCannon(false)
 		me.aim = foe.pilot.position
-		if distance > PUNCH_FROM then
+		if distance > math.max(me.robot.punch.reach - PUNCH_ROOM, Fight.apart(me.robot, foe.robot) + 1) then
 			me.move = way
 			self.strikeAt = math.max(self.strikeAt, now + math.random() * 0.35)
 		else
@@ -197,13 +244,13 @@ local function think(self: Brain, now: number)
 			if
 				now >= self.strikeAt
 				and not me.punch
-				and workspace:GetServerTimeNow() >= me.punchAgain
+				and now >= me.punchAgain
 				and me.pilot.open <= 0
 				and me.pilot.stun <= 0
 			then
 				me:hit()
 				self.left -= 1
-				self.strikeAt = now + Fight.PUNCH_NEXT + math.random() * 0.7
+				self.strikeAt = now + me.robot.punch.next + math.random() * 0.7
 				if self.left <= 0 then
 					if math.random() < 0.6 then
 						self.plan, self.left, self.planUntil = "back", 1, now + 3.2
@@ -223,7 +270,7 @@ function Brain.update(self: Brain, dt: number)
 	self.sinceThought += dt
 	if self.sinceThought >= THINK then
 		self.sinceThought = 0
-		think(self, os.clock())
+		think(self, Clock.now())
 	end
 end
 

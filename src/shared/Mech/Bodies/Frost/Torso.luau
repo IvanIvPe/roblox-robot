@@ -1,8 +1,8 @@
 --!strict
 -- Hips, waist and chest with the snowflake reactor.
 
-local Mech = script.Parent.Parent
-local Palette = require(Mech.Palette)
+local Mech = script.Parent.Parent.Parent
+local Palette = require(Mech.Palette).Frost
 local Rig = require(Mech.Rig)
 local Shape = require(Mech.Shape)
 

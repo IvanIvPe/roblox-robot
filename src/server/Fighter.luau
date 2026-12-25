@@ -1,12 +1,14 @@
 --!strict
--- One mech on the server: where it is, its weapons, its shield and its health. Whoever commands it (a player inside, a
--- player on foot, the computer) only writes wishes here; `update` does what the rules allow and tells the clients.
+-- One mech on the server: where it is, its weapons, its power, its shield and its health. Whoever commands it (a player
+-- inside, a player on foot, the computer) only writes wishes here; `update` does what the rules allow and tells the clients.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Fight = require(Shared.Mech.Fight)
 local Pilot = require(Shared.Mech.Pilot)
+local Robots = require(Shared.Mech.Robots)
 local Shot = require(Shared.Mech.Shot)
 
+local Clock = require(script.Parent.Clock)
 local Ground = require(script.Parent.Ground)
 
 local Fighter = {}
@@ -17,13 +19,17 @@ local PUBLISH, PUBLISH_DRIVEN = 0.5, 0.1
 local SETTLE, SETTLE_DRIVEN = 0.5, 0.15
 
 type Fired = { at: number, target: Vector3, flight: number }
-type Punch = { at: number, stepped: boolean, hit: boolean }
+-- `done` counts the hits it has already made.
+type Punch = { at: number, stepped: boolean, done: number }
+type Power = { at: number, done: number }
 type Data = {
 	model: Model,
-	announce: RemoteEvent,
-	act: RemoteEvent,
+	robot: Robots.Robot,
 	pilot: Pilot.Pilot,
 	field: Pilot.Field,
+	-- The other mech, and whether hits take health now or are only felt.
+	foe: any,
+	counts: boolean,
 
 	-- With `driven` it goes where `move` says, otherwise it walks to `goal`.
 	driven: boolean,
@@ -43,8 +49,10 @@ type Data = {
 	readyAt: number,
 	punch: Punch?,
 	punchAgain: number,
-	-- The punch waits until the cannon is closed.
-	punchLater: boolean,
+	power: Power?,
+	powerAgain: number,
+	-- The punch or the power waits until the cannon is closed.
+	next: "punch" | "power" | nil,
 	-- Something asked for while the cannon charges; done right after the shot.
 	later: (() -> ())?,
 
@@ -54,28 +62,34 @@ type Data = {
 	health: number,
 	down: boolean,
 	steadyUntil: number,
+	-- What hits left behind: until when it is slow, and the damage that the fire still does.
+	chillUntil: number,
+	burning: number,
+	fortressUntil: number,
 	wins: number,
 
 	sincePublish: number,
-	-- Set by the arena.
-	onShot: (self: any, center: Vector3) -> (),
-	onPunch: (self: any) -> (),
-	onDown: (self: any) -> (),
+	-- Set by the arena: where a shot landed, and that it is down.
+	onShot: (center: Vector3) -> (),
+	onDown: () -> (),
+	-- Tells the clients through the RemoteEvents `Shot` and `Act` of the model.
+	tell: (event: string, ...any) -> (),
 }
 export type Fighter = typeof(setmetatable({} :: Data, Fighter))
 
 local function nothing() end
 
-function Fighter.new(model: Model, home: CFrame, field: Pilot.Field): Fighter
+function Fighter.new(model: Model, robot: Robots.Robot, home: CFrame, field: Pilot.Field): Fighter
 	model:SetAttribute("FieldCenter", field.center)
 	model:SetAttribute("FieldRadius", field.radius)
 	return setmetatable(
 		{
 			model = model,
-			announce = model:FindFirstChild("Shot") :: RemoteEvent,
-			act = model:FindFirstChild("Act") :: RemoteEvent,
-			pilot = Pilot.new(home),
+			robot = robot,
+			pilot = Pilot.new(home, robot),
 			field = field,
+			foe = nil :: any,
+			counts = false,
 			driven = false,
 			move = Vector3.zero,
 			goal = home,
@@ -89,32 +103,39 @@ function Fighter.new(model: Model, home: CFrame, field: Pilot.Field): Fighter
 			readyAt = 0,
 			punch = nil :: Punch?,
 			punchAgain = 0,
-			punchLater = false,
+			power = nil :: Power?,
+			powerAgain = 0,
+			next = nil :: ("punch" | "power")?,
 			later = nil :: (() -> ())?,
 			guard = false,
 			energy = Fight.ENERGY,
 			energyWait = 0,
-			health = Fight.HEALTH,
+			health = robot.health,
 			down = false,
 			steadyUntil = 0,
+			chillUntil = 0,
+			burning = 0,
+			fortressUntil = 0,
 			wins = 0,
 			sincePublish = 0,
 			onShot = nothing,
-			onPunch = nothing,
 			onDown = nothing,
+			tell = function(event: string, ...)
+				(model:FindFirstChild(event) :: RemoteEvent):FireAllClients(...)
+			end,
 		} :: Data,
 		Fighter
 	)
 end
 
 function Fighter.charging(self: Fighter): boolean
-	return self.shot ~= nil and self.shot.at > workspace:GetServerTimeNow()
+	return self.shot ~= nil and self.shot.at > Clock.now()
 end
 
 -- Where the barrel or the body points, or nil.
 local function targetOf(self: Fighter): Vector3?
 	local shot = self.shot
-	if shot and shot.at > workspace:GetServerTimeNow() then
+	if shot and shot.at > Clock.now() then
 		return shot.target
 	end
 	return self.aim
@@ -134,7 +155,12 @@ function Fighter.publish(self: Fighter)
 	model:SetAttribute("Health", math.ceil(self.health))
 	model:SetAttribute("Energy", math.round(self.energy))
 	model:SetAttribute("Wins", self.wins)
-	model:SetAttribute("Stamp", if self.driven then workspace:GetServerTimeNow() - self.lag else nil)
+	-- Times by the clock of the server.
+	model:SetAttribute("PowerAt", self.powerAgain)
+	model:SetAttribute("ChillUntil", self.chillUntil)
+	model:SetAttribute("FortressUntil", self.fortressUntil)
+	model:SetAttribute("Burning", self.burning > 0)
+	model:SetAttribute("Stamp", if self.driven then Clock.now() - self.lag else nil)
 	model:SetAttribute("Open", self.pilot.open)
 	model:SetAttribute("Root", self.pilot:root())
 end
@@ -151,10 +177,10 @@ function Fighter.aimAt(self: Fighter, wish: unknown): boolean
 end
 
 function Fighter.setCannon(self: Fighter, out: boolean)
-	if self.down or out == self.cannon or out and self.punch then
+	if self.down or out == self.cannon or out and (self.punch or self.power) then
 		return
 	end
-	self.cannon, self.firing, self.punchLater = out, false, false
+	self.cannon, self.firing, self.next = out, false, nil
 	if not self.driven then
 		-- It opens where it stands.
 		self.goal = self.pilot:root()
@@ -173,23 +199,38 @@ function Fighter.fire(self: Fighter)
 	end
 end
 
-function Fighter.hit(self: Fighter)
-	if self.down then
-		return
+-- Whether its hands are free for `kind`; when only the cannon is in the way, that goes in first.
+local function free(self: Fighter, kind: "punch" | "power"): boolean
+	if self.down or self.punch or self.power then
+		return false
 	end
 	if self.cannon or self.pilot.open > 0 then
 		self:setCannon(false)
-		self.punchLater = true
-		return
+		self.next = kind
+		return false
 	end
-	local now = workspace:GetServerTimeNow()
-	if now < self.punchAgain or self.pilot.stun > 0 then
-		return
+	return self.pilot.stun <= 0
+end
+
+function Fighter.hit(self: Fighter)
+	local now = Clock.now()
+	if free(self, "punch") and now >= self.punchAgain then
+		self.next = nil
+		self.punch = { at = now, stepped = false, done = 0 }
+		self.punchAgain = now + self.robot.punch.next
+		self.tell("Act", "Punch", now)
 	end
-	self.punchLater = false
-	self.punch = { at = now, stepped = false, hit = false }
-	self.punchAgain = now + Fight.PUNCH_NEXT
-	self.act:FireAllClients("Punch", now)
+end
+
+function Fighter.special(self: Fighter)
+	local now = Clock.now()
+	if now >= self.powerAgain and free(self, "power") then
+		self.next = nil
+		self.power = { at = now, done = 0 }
+		self.powerAgain = now + self.robot.power.cooldown
+		self.tell("Act", "Power", now)
+		self:publish()
+	end
 end
 
 -- Calls `act` now, or right after the shot when the cannon is charging.
@@ -203,7 +244,7 @@ end
 
 -- Stands still, weapons away.
 function Fighter.rest(self: Fighter)
-	self.move, self.wantsGuard, self.firing, self.punchLater = Vector3.zero, false, false, false
+	self.move, self.wantsGuard, self.firing, self.next = Vector3.zero, false, false, nil
 	self.cannon, self.aim = false, nil
 end
 
@@ -211,62 +252,89 @@ function Fighter.revive(self: Fighter)
 	if self.down then
 		self.pilot:shove(Vector3.zero, Fight.RISE)
 	end
-	self.health, self.energy, self.down, self.cheer = Fight.HEALTH, Fight.ENERGY, false, false
+	self.health, self.energy, self.down, self.cheer = self.robot.health, Fight.ENERGY, false, false
+	self.chillUntil, self.burning, self.fortressUntil = 0, 0, 0
+	self.powerAgain = Clock.now() + self.robot.power.cooldown * Fight.POWER_START
 	self:publish()
 end
 
--- A hit of `damage` that comes from the place `from`. Without `counts` it is only felt.
-function Fighter.hurt(self: Fighter, damage: number, from: Vector3, counts: boolean)
-	if self.down then
+local function lose(self: Fighter, damage: number)
+	if not self.counts then
 		return
 	end
-	local now = workspace:GetServerTimeNow()
-	local root = self.pilot:root()
-	local result = Fight.take(damage, root, from, self.guard)
-	local stun = 0
-	if result.blocked then
-		self.energy -= result.energy
-		self.energyWait = Fight.ENERGY_WAIT
-		if self.energy <= 0 then
-			self.energy, self.guard = 0, false
-			stun = Fight.STUN_BROKEN
-		end
-	elseif now >= self.steadyUntil then
-		stun = Fight.STUN
-	end
-	if stun > 0 then
-		self.steadyUntil = now + stun + Fight.STEADY
-		-- A punch that is nearly there still lands: with two at the same moment, both hit.
-		if self.punch and now - self.punch.at < Fight.PUNCH_HIT - Fight.PUNCH_COMMIT then
-			self.punch = nil
-		end
-	end
-
-	local away = (root.Position - from) * Vector3.new(1, 0, 1)
-	local way = if away.Magnitude > 0.1 then away.Unit else -root.LookVector
-	local push = way
-		* (if result.blocked then Fight.PUSH_BLOCKED else Fight.PUSH * math.min(damage / Fight.PUNCH_DAMAGE, 1.2))
-	self.pilot:shove(push, stun)
-	if counts then
-		self.health = math.max(self.health - result.damage, 0)
-	end
-	self.act:FireAllClients("Hurt", push, stun, result.damage, result.blocked)
-
+	self.health = math.max(self.health - damage, 0)
 	if self.health <= 0 then
 		self:rest()
-		self.down, self.guard, self.punch, self.later = true, false, nil, nil
+		self.down, self.guard, self.punch, self.power, self.later = true, false, nil, nil, nil
+		self.chillUntil, self.burning, self.fortressUntil = 0, 0, 0
 		if self:charging() then
 			self.shot = nil
 		end
-		self:onDown()
+		self.onDown()
 	end
+end
+
+function Fighter.hurt(self: Fighter, blow: Fight.Blow)
+	if self.down then
+		return
+	end
+	local now = Clock.now()
+	local root = self.pilot:root()
+	local result = Fight.take(self.robot.shield, blow, root, self.guard)
+	local fortress = now < self.fortressUntil
+	local damage, stun, push = result.damage, 0, blow.push
+
+	if result.energy > 0 then
+		self.energy = math.max(self.energy - result.energy, 0)
+		self.energyWait = Fight.ENERGY_WAIT
+	end
+	if result.blocked then
+		push = math.min(push, Fight.PUSH_BLOCKED)
+		if self.energy <= 0 then
+			self.guard = false
+			stun = Fight.STUN_BROKEN
+		end
+	else
+		if now >= self.steadyUntil then
+			stun = blow.stun
+		end
+		if not fortress then
+			if blow.chill then
+				self.chillUntil = math.max(self.chillUntil, now + blow.chill)
+			end
+			self.burning = math.max(self.burning, blow.burn or 0)
+		end
+	end
+	if fortress then
+		damage *= self.robot.power.takes or 1
+		stun, push = 0, push * Fight.FORTRESS_PUSH
+	end
+
+	if stun > 0 then
+		self.steadyUntil = now + stun + Fight.STEADY
+		-- A punch that is nearly there still lands: with two at the same moment, both hit.
+		if self.punch and Fight.stopsPunch(self.robot, now - self.punch.at) then
+			self.punch = nil
+		end
+		if self.power and Fight.stopsPower(self.robot, now - self.power.at) then
+			if self.power.done == 0 then
+				self.powerAgain = now + self.robot.power.cooldown * Fight.POWER_STOPPED
+			end
+			self.power = nil
+		end
+	end
+
+	local away = (root.Position - blow.from) * Vector3.new(1, 0, 1)
+	local thrown = (if away.Magnitude > 0.1 then away.Unit else -root.LookVector) * push
+	self.pilot:shove(thrown, stun)
+	self.tell("Act", "Hurt", blow.kind, thrown, stun, damage, result.blocked)
+	lose(self, damage)
 	self:publish()
 end
 
 local function updateGuard(self: Fighter, dt: number)
 	local can = self.wantsGuard
-		and not self.down
-		and not self.punch
+		and not (self.down or self.punch or self.power)
 		and not self:charging()
 		and self.pilot.stun <= 0
 		and self.energy > (if self.guard then 0 else Fight.ENERGY_LEAST)
@@ -275,7 +343,7 @@ local function updateGuard(self: Fighter, dt: number)
 		self:publish()
 	end
 	if self.guard then
-		self.energy = math.max(self.energy - Fight.ENERGY_DRAIN * dt, 0)
+		self.energy = math.max(self.energy - self.robot.shield.drain * dt, 0)
 		self.energyWait = Fight.ENERGY_WAIT
 	else
 		self.energyWait -= dt
@@ -286,24 +354,94 @@ local function updateGuard(self: Fighter, dt: number)
 end
 
 local function updatePunch(self: Fighter, now: number)
-	if self.punchLater and self.pilot.open <= 0 then
-		self:hit()
+	if self.next and self.pilot.open <= 0 then
+		if self.next == "punch" then
+			self:hit()
+		else
+			self:special()
+		end
 	end
-	local punch = self.punch
+	local punch, rules = self.punch, self.robot.punch
 	if not punch then
 		return
 	end
 	local time = now - punch.at
-	if not punch.stepped and time >= Fight.PUNCH_STEP then
+	if not punch.stepped and time >= rules.step then
 		punch.stepped = true
-		self.pilot:shove(self.pilot:root().LookVector * Fight.PUNCH_LUNGE, 0)
+		self.pilot:shove(self.pilot:root().LookVector * rules.lunge, 0)
 	end
-	if not punch.hit and time >= Fight.PUNCH_HIT then
-		punch.hit = true
-		self:onPunch()
+	local moment = rules.hits[punch.done + 1]
+	if moment and time >= moment then
+		punch.done += 1
+		if self.foe and Fight.reaches(self.pilot:root(), self.foe.pilot.position, rules.reach, rules.arc) then
+			self.foe:hurt({
+				kind = "punch",
+				damage = rules.damage,
+				from = self.pilot.position,
+				push = rules.push,
+				stun = Fight.STUN,
+				burn = rules.burn,
+			})
+		end
 	end
-	if time >= Fight.PUNCH_LENGTH then
+	if time >= rules.length then
 		self.punch = nil
+	end
+end
+
+local function updatePower(self: Fighter, now: number)
+	local power, rules = self.power, self.robot.power
+	if not power then
+		return
+	end
+	local time = now - power.at
+	if rules.kind == "fortress" then
+		if power.done == 0 and time >= rules.release then
+			power.done = 1
+			self.fortressUntil = now + (rules.lasts or 0)
+			self:publish()
+		end
+	elseif power.done < rules.hits and time >= rules.release and time < rules.till + 0.1 then
+		-- Several hits are spread over the time it acts. The dash hits as soon as it is there.
+		local due = rules.release + power.done * (rules.till - rules.release) / rules.hits
+		local foe = self.foe
+		local there = foe and Fight.reaches(self.pilot:root(), foe.pilot.position, rules.reach, rules.arc)
+		if time >= due and (there or rules.kind ~= "dash") then
+			power.done += 1
+			if there then
+				foe:hurt({
+					kind = "power",
+					damage = rules.damage,
+					from = self.pilot.position,
+					push = rules.push,
+					stun = rules.stun,
+					chill = rules.chill,
+					burn = rules.burn,
+				})
+			end
+		end
+	end
+	if time >= rules.length then
+		self.power = nil
+	end
+end
+
+local function land(self: Fighter, center: Vector3)
+	local rules, foe = self.robot.shot, self.foe
+	self.onShot(center)
+	local damage = if foe then Fight.shotDamage(rules, center, foe.pilot.position) else 0
+	if damage > 0 then
+		foe:hurt({
+			kind = "shot",
+			damage = damage,
+			-- Felt from where it was shot, so that a shield in front helps.
+			from = self.pilot.position,
+			push = rules.push * damage / rules.damage,
+			stun = Fight.STUN,
+			chill = rules.chill,
+			burn = rules.burn,
+			shock = rules.shock,
+		})
 	end
 end
 
@@ -313,11 +451,11 @@ local function updateShot(self: Fighter, now: number)
 		local settle = if self.driven then SETTLE_DRIVEN else SETTLE
 		if self.firing and self.aim and not self.guard and now >= self.readyAt and self.pilot.aimed > settle then
 			self.firing = false
-			local at = now + Shot.CHARGE + 0.1
-			local flight = Shot.flight(self.pilot:root(), self.aim)
+			local at = now + self.robot.shot.charge + 0.1
+			local flight = Shot.flight(self.robot, self.pilot:root(), self.aim)
 			self.shot = { at = at, target = self.aim, flight = flight }
-			self.readyAt = at + Shot.COOLDOWN
-			self.announce:FireAllClients(at, self.aim, flight)
+			self.readyAt = at + self.robot.shot.cooldown
+			self.tell("Shot", at, self.aim, flight)
 		end
 		return
 	end
@@ -334,16 +472,22 @@ local function updateShot(self: Fighter, now: number)
 	end
 	if now >= shot.at + shot.flight then
 		self.shot = nil
-		self:onShot(shot.target)
+		land(self, shot.target)
 	end
 end
 
 function Fighter.update(self: Fighter, dt: number)
-	local now = workspace:GetServerTimeNow()
+	local now = Clock.now()
 	local pilot = self.pilot
 	if self.down then
 		pilot.stun = math.max(pilot.stun, 0.1)
 	end
+	if self.burning > 0 then
+		local fire = math.min(Fight.BURNING * dt, self.burning)
+		self.burning -= fire
+		lose(self, fire)
+	end
+	pilot.chilled = now < self.chillUntil
 	updateGuard(self, dt)
 	local target = targetOf(self)
 	if self.driven then
@@ -352,12 +496,14 @@ function Fighter.update(self: Fighter, dt: number)
 			cannon = self.cannon,
 			target = target,
 			guard = self.guard,
-			punch = self.punch ~= nil,
+			punch = if self.punch then now - self.punch.at else nil,
+			power = if self.power then now - self.power.at else nil,
 		}, self.field)
 	else
 		pilot:step(dt, self.goal, self.cannon, target)
 	end
 	updatePunch(self, now)
+	updatePower(self, now)
 	updateShot(self, now)
 
 	self.sincePublish += dt

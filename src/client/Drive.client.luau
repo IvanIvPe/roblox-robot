@@ -11,6 +11,7 @@ local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
 local Fight = require(Mech:WaitForChild("Fight"))
 local Helm = require(Mech:WaitForChild("Helm"))
 local Puppet = require(Mech:WaitForChild("Puppet"))
+local Robots = require(Mech:WaitForChild("Robots"))
 local TAG = (require(Mech) :: any).TAG
 local remote = ReplicatedStorage:WaitForChild("MechHelm") :: UnreliableRemoteEvent
 
@@ -83,13 +84,15 @@ local function look(frame: CFrame, up: number)
 end
 
 local sinceSent = 0
+-- Of the robot it drives.
+local size = 1
 
 -- Before the camera moves.
 local function steer()
 	local humanoid = humanoidOf()
 	-- Keys, thumbstick or gamepad, already turned the way the camera looks.
 	Helm.move = if humanoid then humanoid.MoveDirection * Vector3.new(1, 0, 1) else Vector3.zero
-	focus.CFrame = CFrame.new(Helm.root.Position + Vector3.yAxis * UP + camera.CFrame.RightVector * RIGHT)
+	focus.CFrame = CFrame.new(Helm.root.Position + (Vector3.yAxis * UP + camera.CFrame.RightVector * RIGHT) * size)
 	if camera.CameraSubject ~= focus then
 		camera.CameraSubject = focus
 	end
@@ -108,7 +111,7 @@ local function aim(dt: number)
 	local nearest = if hit then hit.Distance else FARTHEST
 	local onEnemy = false
 	for model, pilot in Puppet.mechs do
-		local distance = if model ~= Helm.model then Fight.along(from, way, pilot.position) else nil
+		local distance = if model ~= Helm.model then Fight.along(pilot.robot, from, way, pilot.position) else nil
 		if distance and distance < nearest then
 			nearest, onEnemy = distance, true
 			Helm.aim = pilot.position
@@ -117,8 +120,8 @@ local function aim(dt: number)
 
 	ringLine.Color = if onEnemy then RED elseif Helm.ready then ORANGE else ICE
 	center.BackgroundColor3 = ringLine.Color
-	local size = if Helm.ready then 26 else 34
-	ring.Size = ring.Size:Lerp(UDim2.fromOffset(size, size), 1 - math.exp(-14 * dt))
+	local wide = if Helm.ready then 26 else 34
+	ring.Size = ring.Size:Lerp(UDim2.fromOffset(wide, wide), 1 - math.exp(-14 * dt))
 
 	sinceSent += dt
 	if sinceSent >= SEND_EVERY then
@@ -131,6 +134,7 @@ local function start(model: Model)
 	Helm.model = model
 	Helm.move, Helm.aim, Helm.ready, Helm.guard = Vector3.zero, nil, false, false
 	Helm.root = model:GetAttribute("Root") :: CFrame
+	size = Robots.of(model).scale
 	focus.Parent = workspace
 	look(Helm.root, DRIVE_LOOK)
 	zoom(ZOOM, ZOOM)
@@ -185,6 +189,11 @@ local function follow(model: Instance)
 end
 
 CollectionService:GetInstanceAddedSignal(TAG):Connect(follow)
+CollectionService:GetInstanceRemovedSignal(TAG):Connect(function(model)
+	if Helm.model == model then
+		stop()
+	end
+end)
 for _, model in CollectionService:GetTagged(TAG) do
 	follow(model)
 end

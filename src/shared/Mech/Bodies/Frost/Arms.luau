@@ -1,8 +1,8 @@
 --!strict
 -- Upper arms, the left hand with shovel claws, and the shoulder armour.
 
-local Mech = script.Parent.Parent
-local Palette = require(Mech.Palette)
+local Mech = script.Parent.Parent.Parent
+local Palette = require(Mech.Palette).Frost
 local Rig = require(Mech.Rig)
 local Shape = require(Mech.Shape)
 

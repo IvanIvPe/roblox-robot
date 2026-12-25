@@ -34,6 +34,19 @@ local LIST: { [string]: Entry } = {
 	-- Helicopter Crash 1 and Robot Impact, Metal Clangs 4
 	Hit = { id = 9114795278, from = 0.08, volume = 0.75, speed = 0.85 },
 	Clang = { id = 9125819216, from = 0.04, volume = 0.6, speed = 0.75 },
+	-- The punches. Web Whoosh Fast Heavy Swooshes 4, Energy Cloud Whooshing By Very Fast 2, Dirt Explosion 3
+	Whoosh = { id = 9120629728, from = 0.21, volume = 1.2, speed = 0.85 },
+	Slash = { id = 9114328260, from = 0.85, volume = 1.6, speed = 1 },
+	Quake = { id = 9114086859, from = 0, volume = 1.1, speed = 0.75 },
+	-- The powers. Ice Block Drop To Concrete Shatter 2, Gas Fire Explosion 3, Whooshy Zaps 4, Phasey Synth Power Up 2
+	Nova = { id = 9114856016, from = 0.58, volume = 1.35, speed = 0.85 },
+	Flame = { id = 9114554567, from = 0, volume = 0.9, speed = 0.85, fade = 0.25 },
+	Dash = { id = 9120747983, from = 0.42, volume = 1.4, speed = 1 },
+	Fortress = { id = 9117297453, from = 0.38, volume = 2.8, speed = 0.85 },
+	-- What a hit leaves behind. Electric Zaps 4, Fire Burst 9 (its tail), Ice Freeze Large Piece Crackles
+	Zap = { id = 9114277338, from = 0.14, volume = 2.8, speed = 1 },
+	Burn = { id = 9114429860, from = 1.4, volume = 1.2, speed = 0.85, fade = 0.5 },
+	Freeze = { id = 9125611419, from = 0.34, volume = 0.55, speed = 1 },
 	-- Pod Big Blasts Whine 7, and the pod of the cannon
 	Off = { id = 9117730563, from = 3.1, volume = 1, speed = 1.1, fade = 0.4, glide = 0.3 },
 	On = { id = 9125772427, from = 2.6, volume = 0.9, speed = 0.4, fade = 0.4, glide = 1.1 },

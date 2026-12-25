@@ -1,41 +1,43 @@
 --!strict
--- A big fighting mech made completely by code. `Mech.build()` makes the model; every plate that will move is a
--- piece with its own Motor6D, listed by Rig.luau and drawn in Pieces/.
+-- Big fighting mechs made completely by code. `Mech.build()` makes the model of a robot; every plate that will move is a
+-- piece with its own Motor6D, listed by Rig.luau and drawn in Bodies/.
 
 local Meshes = require(script.Meshes)
 local Rig = require(script.Rig)
-local Themes = require(script.Themes)
+local Robots = require(script.Robots)
 
 local Mech = {}
 
 -- Every model with this tag comes alive on the clients.
 Mech.TAG = "Mech"
-
--- The parts of the first mech, for the next ones.
-local twins: { [string]: { Meshes.Part } } = {}
+-- In ReplicatedStorage: one finished model of every robot, named after its id. The server copies its mechs from it, a
+-- client may copy it to show a robot.
+Mech.FOLDER = "MechRobots"
 
 export type Built = { model: Model, pieces: number, parts: number, triangles: number }
 
-function Mech.rig(): Rig.Rig
-	local rig = Rig.new()
-	require(script.Pieces.Torso)(rig)
-	require(script.Pieces.Head)(rig)
-	require(script.Pieces.Legs)(rig)
-	require(script.Pieces.Arms)(rig)
-	require(script.Pieces.DrillArm)(rig)
-	require(script.Pieces.Back)(rig)
+local rigs: { [string]: Rig.Rig } = {}
+
+-- The pieces of a robot, before its size. Drawn once, nobody changes them.
+function Mech.rig(id: string): Rig.Rig
+	local rig = rigs[id]
+	if not rig then
+		rig = Rig.new()
+		require(script.Bodies[id])(rig)
+		rigs[id] = rig
+	end
 	return rig
 end
 
--- Builds the model standing on `ground`, looking along its -Z. Yields: every mesh is made on the way. `theme` is a name in
--- Themes. Build one after the other: the second one uses meshes of the first.
-function Mech.build(ground: CFrame, theme: string?): Built
-	local themeName = theme or "Frost"
+-- Builds the robot `id` standing on `ground`, looking along its -Z, in its own size. Yields: every mesh is made on the way.
+function Mech.build(ground: CFrame, id: string): Built
+	local robot = Robots.byId[id]
+	local size = robot.scale
 	local model = Instance.new("Model")
-	model.Name = string.gsub(Themes[themeName].name, " ", "")
-	model:SetAttribute("Theme", themeName)
+	model.Name = string.gsub(robot.name, " ", "")
+	model:SetAttribute("Robot", id)
 
-	local rig = Mech.rig()
+	local rig = Mech.rig(id)
 	local joints: { [string]: CFrame } = {}
 	local bodies: { [string]: BasePart } = {}
 	local centers: { [string]: Vector3 } = {}
@@ -47,10 +49,9 @@ function Mech.build(ground: CFrame, theme: string?): Built
 	local failure: string?
 	for _, piece in rig.pieces do
 		task.spawn(function()
-			local ok, parts, amount = pcall(Meshes.build, piece.shape, Themes[themeName], twins[piece.name])
+			local ok, parts, amount = pcall(Meshes.build, piece.shape, robot.glow)
 			if ok then
 				made[piece.name] = parts
-				twins[piece.name] = twins[piece.name] or parts
 				triangles += amount
 			else
 				failure = `{piece.name}: {parts}`
@@ -64,7 +65,8 @@ function Mech.build(ground: CFrame, theme: string?): Built
 	assert(not failure, failure)
 
 	for _, piece in rig.pieces do
-		local world = (if piece.parent then joints[piece.parent] else ground) * piece.joint
+		local joint = piece.joint.Rotation + piece.joint.Position * size
+		local world = (if piece.parent then joints[piece.parent] else ground) * joint
 		joints[piece.name] = world
 
 		local parts = made[piece.name]
@@ -72,38 +74,40 @@ function Mech.build(ground: CFrame, theme: string?): Built
 		for i, entry in parts do
 			local part = entry.part
 			part.Name = if i == 1 then piece.name else `{piece.name}_{entry.kind}`
-			part.CFrame = world * CFrame.new(entry.center)
+			part.Size *= size
+			part.CFrame = world * CFrame.new(entry.center * size)
 			part.Anchored = i == 1 and piece.parent == nil
 			if i > 1 then
 				local weld = Instance.new("Weld")
 				weld.Part0, weld.Part1 = body, part
-				weld.C0 = CFrame.new(entry.center - parts[1].center)
+				weld.C0 = CFrame.new((entry.center - parts[1].center) * size)
 				weld.Parent = part
 			end
 			part.Parent = model
 			count += 1
 		end
 
+		local center = parts[1].center * size
 		if piece.parent then
 			local motor = Instance.new("Motor6D")
 			motor.Name = "Joint"
 			motor.Part0, motor.Part1 = bodies[piece.parent], body
-			motor.C0 = CFrame.new(-centers[piece.parent]) * piece.joint
-			motor.C1 = CFrame.new(-parts[1].center)
+			motor.C0 = CFrame.new(-centers[piece.parent]) * joint
+			motor.C1 = CFrame.new(-center)
 			motor.Parent = body
 		else
 			model.PrimaryPart = body
 			-- Where the middle of this part is, seen from its joint: whoever moves the mech needs it.
-			body:SetAttribute("Center", parts[1].center)
+			body:SetAttribute("Center", center)
 		end
-		bodies[piece.name], centers[piece.name] = body, parts[1].center
+		bodies[piece.name], centers[piece.name] = body, center
 	end
 
 	-- Tells the clients about a shot before it is fired; see Puppet.
 	local shot = Instance.new("RemoteEvent")
 	shot.Name = "Shot"
 	shot.Parent = model
-	-- The same for a punch, and for what a hit does to this mech.
+	-- The same for a punch and a power, and for what a hit does to this mech.
 	local act = Instance.new("RemoteEvent")
 	act.Name = "Act"
 	act.Parent = model

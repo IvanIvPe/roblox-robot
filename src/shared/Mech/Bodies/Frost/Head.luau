@@ -1,8 +1,8 @@
 --!strict
 -- The head: a helmet with a miner's lamp, a plough for a jaw and two swept horns.
 
-local Mech = script.Parent.Parent
-local Palette = require(Mech.Palette)
+local Mech = script.Parent.Parent.Parent
+local Palette = require(Mech.Palette).Frost
 local Rig = require(Mech.Rig)
 local Shape = require(Mech.Shape)
 

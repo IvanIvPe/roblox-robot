@@ -1,8 +1,11 @@
 --!strict
 -- The place of the driver: a prompt at the feet of the mech, one driver at a time. The character of the driver waits
--- invisible above the mech, so that its name floats there, and gets out in front of it.
+-- invisible above the mech, so that its name floats there, and gets out in front of it. `put` moves it to another mech.
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Robots = require(ReplicatedStorage:WaitForChild("Shared").Mech.Robots)
 
 local Cockpit = {}
 Cockpit.__index = Cockpit
@@ -15,56 +18,48 @@ local ABOVE = 44
 local OUT = 15
 
 type Data = {
-	model: Model,
+	model: Model?,
+	size: number,
 	seat: Part,
 	prompt: ProximityPrompt,
 	driver: Player?,
 	restore: { () -> () },
 	rest: () -> CFrame,
+	entered: (player: Player) -> (),
 	left: () -> (),
 }
 export type Cockpit = typeof(setmetatable({} :: Data, Cockpit))
 
 -- `rest` says where the mech comes to stand without a driver; `entered` and `left` are called after the driver has changed.
-function Cockpit.new(
-	model: Model,
-	root: CFrame,
-	rest: () -> CFrame,
-	entered: (player: Player) -> (),
-	left: () -> ()
-): Cockpit
+function Cockpit.new(rest: () -> CFrame, entered: (player: Player) -> (), left: () -> ()): Cockpit
 	local seat = Instance.new("Part")
 	seat.Name = "Seat"
 	seat.Anchored = true
 	seat.CanCollide, seat.CanTouch, seat.CanQuery = false, false, false
 	seat.Transparency = 1
 	seat.Size = Vector3.one
-	seat.CFrame = root + Vector3.yAxis * 5
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ObjectText = "Frost Breaker"
 	prompt.ActionText = "Drive"
 	prompt.MaxActivationDistance = REACH
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = seat
-	seat.Parent = model
-	model:SetAttribute("Drivable", true)
 
 	local self = setmetatable(
 		{
-			model = model,
+			model = nil :: Model?,
+			size = 1,
 			seat = seat,
 			prompt = prompt,
 			driver = nil :: Player?,
 			restore = {},
 			rest = rest,
+			entered = entered,
 			left = left,
 		} :: Data,
 		Cockpit
 	)
 	prompt.Triggered:Connect(function(player)
-		if self:enter(player) then
-			entered(player)
-		end
+		self:enter(player)
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		if self.driver == player then
@@ -72,6 +67,19 @@ function Cockpit.new(
 		end
 	end)
 	return self
+end
+
+-- Into another mech, which stands on `root`. Whoever sat in the old one gets out first.
+function Cockpit.put(self: Cockpit, model: Model, root: CFrame, robot: Robots.Robot)
+	self:leave()
+	if self.model then
+		self.model:SetAttribute("Drivable", nil)
+	end
+	self.model = model
+	self.prompt.ObjectText, self.size = robot.name, robot.scale
+	self.seat.CFrame = root + Vector3.yAxis * 5
+	self.seat.Parent = model
+	model:SetAttribute("Drivable", true)
 end
 
 -- Makes a character invisible; what it does is undone by the functions in `restore`.
@@ -109,20 +117,22 @@ local function hide(character: Model, restore: { () -> () })
 	end)
 end
 
-function Cockpit.enter(self: Cockpit, player: Player): boolean
+-- `anywhere`: the player has chosen this mech on the screen and need not stand beside it.
+function Cockpit.enter(self: Cockpit, player: Player, anywhere: boolean?): boolean
+	local model = self.model
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = humanoid and humanoid.RootPart
-	if self.driver or not character or not humanoid or not root or humanoid.Health <= 0 then
+	if self.driver or not model or not character or not humanoid or not root or humanoid.Health <= 0 then
 		return false
 	end
-	if ((root.Position - self.seat.Position) * FLAT).Magnitude > FARTHEST then
+	if not anywhere and ((root.Position - self.seat.Position) * FLAT).Magnitude > FARTHEST then
 		return false
 	end
 
 	self.driver = player
 	self.prompt.Enabled = false
-	self.model:SetAttribute("Driver", player.UserId)
+	model:SetAttribute("Driver", player.UserId)
 	humanoid:UnequipTools()
 	hide(character, self.restore)
 	root.Anchored = true
@@ -140,6 +150,7 @@ function Cockpit.enter(self: Cockpit, player: Player): boolean
 		player.ReplicationFocus = nil
 		root.Anchored = false
 	end)
+	self.entered(player)
 	return true
 end
 
@@ -149,7 +160,9 @@ function Cockpit.leave(self: Cockpit)
 		return
 	end
 	self.driver = nil
-	self.model:SetAttribute("Driver", nil)
+	if self.model then
+		self.model:SetAttribute("Driver", nil)
+	end
 
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -177,7 +190,7 @@ function Cockpit.move(self: Cockpit, root: CFrame)
 	self.seat.CFrame = root + Vector3.yAxis * 5
 	local character = self.driver and self.driver.Character
 	if character then
-		character:PivotTo(root + Vector3.yAxis * ABOVE)
+		character:PivotTo(root + Vector3.yAxis * (ABOVE * self.size))
 	end
 end
 

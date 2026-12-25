@@ -4,7 +4,9 @@
 local Mech = script.Parent.Parent.Mech
 local Motion = require(Mech.Motion)
 local Pilot = require(Mech.Pilot)
+local Pose = require(Mech.Pose)
 local Rig = require(Mech.Rig)
+local Robots = require(Mech.Robots)
 
 local Preview = {}
 
@@ -15,24 +17,32 @@ type Moment = {
 	goal: CFrame?,
 	target: Vector3?,
 	punch: boolean?,
+	power: boolean?,
 	hurt: Vector3?,
 	guard: boolean?,
 	down: boolean?,
 	cheer: boolean?,
 }
-type Film = { from: Model, rig: Rig.Rig, offsets: { [BasePart]: { name: string, offset: CFrame } } }
+type Film = {
+	robot: Robots.Robot,
+	rig: Rig.Rig,
+	offsets: { [BasePart]: { name: string, offset: CFrame } },
+}
 
 -- `model` as it comes from Mech.build on `ground`, before anything has moved.
-function Preview.film(model: Model, rig: Rig.Rig, ground: CFrame): Film
+function Preview.film(model: Model, ground: CFrame): Film
+	local robot = Robots.of(model)
+	local rig = (require(Mech) :: any).rig(robot.id) :: Rig.Rig
+	ground = Pose.scaled(ground, 1 / robot.scale)
 	local frames = rig:solve(ground * rig.byName.Hips.joint, {})
 	local offsets = {}
 	for _, part in model:GetChildren() do
 		if part:IsA("BasePart") then
 			local name = string.match(part.Name, "^[^_]+") :: string
-			offsets[part] = { name = name, offset = frames[name]:ToObjectSpace(part.CFrame) }
+			offsets[part] = { name = name, offset = Pose.scaled(frames[name], robot.scale):ToObjectSpace(part.CFrame) }
 		end
 	end
-	return { from = model, rig = rig, offsets = offsets }
+	return { robot = robot, rig = rig, offsets = offsets }
 end
 
 -- Runs the movement and leaves a copy in `parent` at each moment, `shift` further along each time.
@@ -45,10 +55,12 @@ function Preview.strip(
 	shift: Vector3,
 	parent: Instance
 ): { any }
-	local pilot = Pilot.new(start)
-	local motion = Motion.new(film.rig, start)
+	local robot = film.robot
+	local size = robot.scale
+	local pilot = Pilot.new(start, robot)
+	local motion = Motion.new(film.rig, Pose.scaled(start, 1 / size), robot)
 	local goal, cannon = start, false
-	local punchedAt: number?
+	local punchedAt: number?, poweredAt: number?
 	local guard, down, cheer = false, false, false
 	local target: Vector3?
 	local time, dt = 0, 1 / 60
@@ -76,6 +88,9 @@ function Preview.strip(
 					if command.punch then
 						punchedAt = time
 					end
+					if command.power then
+						poweredAt = time
+					end
 					if command.hurt then
 						motion:hurt(pilot:root(), command.hurt, 1)
 					end
@@ -83,13 +98,14 @@ function Preview.strip(
 			end
 			pilot:step(dt, goal, cannon)
 			pose = motion:step(dt, {
-				root = pilot:root(),
-				velocity = pilot:velocity(),
+				root = Pose.scaled(pilot:root(), 1 / size),
+				velocity = pilot:velocity() / size,
 				turn = pilot.turn,
 				open = pilot.open,
-				target = target,
+				target = if target then target / size else nil,
 				charge = 0,
-				punch = if punchedAt then time - punchedAt else nil,
+				punch = if punchedAt and time - punchedAt < robot.punch.length then time - punchedAt else nil,
+				power = if poweredAt and time - poweredAt < robot.power.length then time - poweredAt else nil,
 				guard = guard,
 				down = down,
 				cheer = cheer,
@@ -104,7 +120,7 @@ function Preview.strip(
 			local clone = part:Clone()
 			clone:ClearAllChildren()
 			clone.Anchored = true
-			clone.CFrame = frames[place.name] * place.offset + shift * (index - 1)
+			clone.CFrame = Pose.scaled(frames[place.name], size) * place.offset + shift * (index - 1)
 			clone.Parent = copy
 		end
 		copy.Parent = parent

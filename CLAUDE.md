@@ -22,6 +22,7 @@ here (not only in the local memory) and commit.
 - The owner trusts you to pick design details. Decide, build in phases, and say what you chose.
 - Don't test on a phone or in the phone simulator (owner, 2026-12-25): the owner wants to build now. This goes before the
   phone checks in the skill.
+- Subagents are welcome when they make the work faster (owner, 2026-12-25), for example one for the body of each robot.
 - Keep working until the 5-hour usage limit is really hit (100%); no early pause.
 - Before each new phase (and before making new tools): say which Opus thinking level you recommend for it and why, then
   ask if you may start and wait for the answer. The owner changes the level first.
@@ -44,10 +45,12 @@ here (not only in the local memory) and commit.
 - **The robot is for fighting, not for digging** (owner, 2026-12-25). This replaces the first idea of a snow digger: don't
   build or suggest digging.
 - **Its weapons must feel hi-tech** (owner, 2026-12-25): shots fly fast and straight, like energy, never like a catapult.
-- Names, picked by Claude, the owner can change them: the hero is "Frost Breaker", the enemy "Magma Breaker" (crimson and black).
+- Four robots to choose from (owner's wish, 2026-12-25), each with its own look, punch, shot and power, and fair against each other. Names,
+  picked by Claude, the owner can change them: "Frost Breaker" (blue and orange, drill), "Magma Breaker" (crimson and black, lava claw),
+  "Volt Reaper" (white and violet, thin and fast, blades), "Iron Colossus" (army green and brass, huge, hammer).
 - The look, confirmed by the owner (2026-12-24): dark blue and orange armour, ice blue lights, the right arm opens into a
   giant drill or cannon.
-- Its own marks, kept until the owner says otherwise: a snowflake reactor in the chest, a drill for a hand, a snow plough blade on the left shoulder,
+- Frost Breaker's own marks, kept until the owner says otherwise: a snowflake reactor in the chest, a drill for a hand, a snow plough blade on the left shoulder,
   snowcat tracks on the calves, a miner's lamp on the forehead.
 - Made by code, without uploads. Where everything is: `GUIDE.md`. Read it before searching the code, and update it in the
   same commit.
@@ -56,17 +59,15 @@ here (not only in the local memory) and commit.
 - Phases: 1. body and look, with screenshots from several sides (recommended level: high). 2. joints and the arm's
   transformation. 3. shooting, effects, sound. 4. a player gets in and drives it (level: high). 5. the fight
   against an enemy mech: punch, shield, cannon, health, knockout (level: high).
-  All five are done (2026-12-25); the owner still has to listen to the sounds and fight in it.
-- Phase 6, wished by the owner (2026-12-25), not started: several robots to choose from, with different colours, looks, powers and
-  punches.
+  6. four robots to choose from, with their own colours, looks, powers and punches (level: high).
+  All six are done (2026-12-25); the owner still has to listen to the sounds and fight in them.
 
 ## Tools and safety
 
 - Tools are in `%LOCALAPPDATA%\RobloxTools` (Rojo 7.8.1, StyLua 2.7.0, Selene 0.33.0). Before each commit with code:
   `stylua` and `selene`, both clean. Blender was not found on this computer (2026-12-24).
-- Build in a separate test place, never in the live Snow Dig place (136048703444926). Check the place id before every
-  change in Studio. So far an unsaved baseplate is enough: the robot is
-  built by code. When a test place is saved, write its id here.
+- Build in the test place "Robot Fight" (98428368234970), never in the live Snow Dig place (136048703444926). Check the place id
+  before every change in Studio. "Allow Mesh / Image APIs" is switched on there (owner, 2026-12-25); without it no robot is built.
 - If Rojo is used: port 34873, because Snow Dig uses the default one. After a change in `default.project.json` restart
   `rojo serve` and connect again in the plugin.
 - Uploading a mesh, picture or animation creates an asset that our tools can't delete: ask the owner by name each time.

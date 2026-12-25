@@ -14,6 +14,10 @@ local Helm = {
 	root = CFrame.identity,
 	-- The open cannon points at the crosshair and may fire.
 	ready = false,
+
+	-- Fire it to open the screen where the player chooses a robot; `choosing` is true while that is open.
+	choose = Instance.new("BindableEvent"),
+	choosing = false,
 }
 
 return Helm

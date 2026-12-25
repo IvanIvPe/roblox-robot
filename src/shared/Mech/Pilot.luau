@@ -1,9 +1,10 @@
 --!strict
 -- What the mech is doing: where it walks to, how far its cannon is open and what it aims at. It stops before the cannon
 -- opens, and closes the cannon before it walks; with a driver it also walks slowly behind the open cannon. Server and
--- clients run the same numbers; Motion.luau turns them into a pose.
+-- clients run the same numbers; Motion.luau turns them into a pose. The speeds here are those of a robot of pace 1.
 
-local Shot = require(script.Parent.Shot)
+local Fight = require(script.Parent.Fight)
+local Robots = require(script.Parent.Robots)
 
 local Pilot = {}
 Pilot.__index = Pilot
@@ -30,6 +31,8 @@ local DRIVE_AIMED = math.rad(5)
 local GUARD_SPEED = 5
 local GUARD_TURN, PUNCH_TURN = math.rad(110), math.rad(190)
 local TURN_ACCELERATION_FIGHT = math.rad(700)
+-- After a dash it goes on with this speed.
+local DASH_END = 14
 -- What a hit adds to the speed is gone at this rate.
 local PUSH_DRAG = 17
 
@@ -44,6 +47,10 @@ Pilot.OPEN = 3.2
 local CLOSE_SPEED = 1.35
 
 type Data = {
+	robot: Robots.Robot,
+	-- Frozen: everything goes slower.
+	chilled: boolean,
+	dashing: boolean,
 	position: Vector3,
 	yaw: number,
 	speed: number,
@@ -60,8 +67,15 @@ type Data = {
 }
 -- The circle a driver can't leave.
 export type Field = { center: Vector3, radius: number }
--- What the driver holds. `move` is where to go, flat and up to 1 long.
-export type Order = { move: Vector3, cannon: boolean, target: Vector3?, guard: boolean, punch: boolean }
+-- What the driver holds. `move` is where to go, flat and up to 1 long; `punch` and `power` are the seconds since they began.
+export type Order = {
+	move: Vector3,
+	cannon: boolean,
+	target: Vector3?,
+	guard: boolean,
+	punch: number?,
+	power: number?,
+}
 export type Pilot = typeof(setmetatable({} :: Data, Pilot))
 
 local function yawOf(direction: Vector3): number
@@ -81,9 +95,12 @@ local function nudge(value: Vector3, target: Vector3, step: number): Vector3
 	return if change.Magnitude <= step then target else value + change.Unit * step
 end
 
-function Pilot.new(start: CFrame, open: number?): Pilot
+function Pilot.new(start: CFrame, robot: Robots.Robot, open: number?): Pilot
 	return setmetatable(
 		{
+			robot = robot,
+			chilled = false,
+			dashing = false,
 			position = start.Position,
 			yaw = yawOf(start.LookVector),
 			speed = 0,
@@ -112,6 +129,17 @@ function Pilot.shove(self: Pilot, speed: Vector3, stun: number)
 	self.stun = math.max(self.stun, stun)
 end
 
+-- How quick it is now, 1 for the first robot: on its feet, and in turning, where the slow ones are not that slow.
+local function pace(self: Pilot): (number, number)
+	local quick = self.robot.pace * (if self.chilled then Fight.CHILLED else 1)
+	return quick, (1 + quick) / 2
+end
+
+local function moveCannon(self: Pilot, dt: number, out: boolean)
+	local time = dt * self.robot.opening * (if self.chilled then Fight.CHILLED else 1)
+	self.open = if out then math.min(self.open + time, Pilot.OPEN) else math.max(self.open - time * CLOSE_SPEED, 0)
+end
+
 local function fade(self: Pilot, dt: number)
 	self.stun = math.max(self.stun - dt, 0)
 	self.push = nudge(self.push, Vector3.zero, PUSH_DRAG * dt)
@@ -131,7 +159,7 @@ end
 
 -- Where it comes to stand when nobody drives it any more.
 function Pilot.rest(self: Pilot): CFrame
-	local walking = math.min(self.speed, SPEED)
+	local walking = math.min(self.speed, SPEED * pace(self))
 	local distance = walking ^ 2 / (2 * BRAKING) + (self.speed ^ 2 - walking ^ 2) / (2 * DRIVE_ACCELERATION)
 	return self:root() * CFrame.new(0, 0, -distance)
 end
@@ -140,12 +168,13 @@ end
 local function offTarget(self: Pilot, target: Vector3): number
 	-- The cannon is on the right of the body, so the body looks past the target on the left.
 	local way = (target - self.position) * FLAT
-	local beside = math.asin(math.clamp(Shot.MUZZLE.X / math.max(way.Magnitude, 1), 0, 0.9))
+	local beside = math.asin(math.clamp(self.robot.muzzle.X * self.robot.scale / math.max(way.Magnitude, 1), 0, 0.9))
 	return difference(self.yaw, yawOf(way) + beside)
 end
 
 function Pilot.step(self: Pilot, dt: number, goal: CFrame, cannon: boolean, target: Vector3?)
 	fade(self, dt)
+	local quick, agile = pace(self)
 	local offset = (goal.Position - self.position) * FLAT
 	local distance = offset.Magnitude
 	local stay = cannon or self.open > 0
@@ -156,11 +185,11 @@ function Pilot.step(self: Pilot, dt: number, goal: CFrame, cannon: boolean, targ
 		stay = true
 	elseif cannon and target and self.open >= Pilot.OPEN then
 		local off = offTarget(self, target)
-		turn = math.clamp(off * 3, -AIM_TURN, AIM_TURN)
+		turn = math.clamp(off * 3, -AIM_TURN * agile, AIM_TURN * agile)
 		aimed = math.abs(off) < AIMED
 	elseif not stay then
 		local off = difference(self.yaw, yawOf(if distance > NEAR then offset else goal.LookVector))
-		turn = math.clamp(off * 2.2, -TURN, TURN)
+		turn = math.clamp(off * 2.2, -TURN * agile, TURN * agile)
 	end
 	self.aimed = if aimed then self.aimed + dt else 0
 	self.turn = approach(self.turn, turn, TURN_ACCELERATION * dt)
@@ -170,25 +199,25 @@ function Pilot.step(self: Pilot, dt: number, goal: CFrame, cannon: boolean, targ
 	if not stay and distance > NEAR then
 		-- Slower while it still looks elsewhere, and early enough to stop at the goal.
 		local ahead = math.max(0, math.cos(difference(self.yaw, yawOf(offset))))
-		speed = math.min(SPEED * ahead ^ 3, math.sqrt(2 * BRAKING * distance))
+		speed = math.min(SPEED * quick * ahead ^ 3, math.sqrt(2 * BRAKING * distance))
 	end
 	-- A driver may have left it running.
-	local rate = if self.speed > SPEED then DRIVE_ACCELERATION else ACCELERATION
+	local rate = if self.speed > SPEED * quick then DRIVE_ACCELERATION else ACCELERATION
 	self.speed = approach(self.speed, speed, rate * dt)
 	self.flow = nudge(self.flow, self:root().LookVector * self.speed, DRIVE_ACCELERATION * dt)
 	local place = self.position + self:velocity() * dt
 	self.position = Vector3.new(place.X, goal.Position.Y, place.Z)
 
-	if not cannon then
-		self.open = math.max(self.open - dt * CLOSE_SPEED, 0)
-	elseif self.speed < 0.1 and math.abs(self.turn) < 0.02 then
-		self.open = math.min(self.open + dt, Pilot.OPEN)
+	if not cannon or self.speed < 0.1 and math.abs(self.turn) < 0.02 then
+		moveCannon(self, dt, cannon)
 	end
 end
 
 -- The same with a driver, a player or the computer.
 function Pilot.drive(self: Pilot, dt: number, order: Order, field: Field)
 	fade(self, dt)
+	local quick, agile = pace(self)
+	local strikes, turning, dash = Fight.moves(self.robot, order.punch, order.power)
 	local cannon, target = order.cannon, order.target
 	local wish = if self.stun > 0 then Vector3.zero else order.move * FLAT
 	if wish.Magnitude > 1 then
@@ -198,25 +227,25 @@ function Pilot.drive(self: Pilot, dt: number, order: Order, field: Field)
 	local turn, flow = 0, Vector3.zero
 	local aimed = false
 	local turnRate = DRIVE_TURN_ACCELERATION
-	if cannon or order.guard or order.punch then
-		flow = wish * (if cannon then DRIVE_CANNON_SPEED else GUARD_SPEED)
+	if cannon or order.guard or strikes then
+		flow = wish * (quick * (if cannon then DRIVE_CANNON_SPEED else GUARD_SPEED))
 		if target and self.stun <= 0 then
 			local off, most
 			if cannon then
-				off, most = offTarget(self, target), DRIVE_AIM_TURN
+				off, most = offTarget(self, target), DRIVE_AIM_TURN * agile
 			else
 				off = difference(self.yaw, yawOf(target - self.position))
-				most = if order.punch then PUNCH_TURN else GUARD_TURN
+				most = if strikes then PUNCH_TURN * turning else GUARD_TURN * agile
 				turnRate = TURN_ACCELERATION_FIGHT
 			end
-			turn = math.clamp(off * (if order.punch then 8 else 4), -most, most)
+			turn = math.clamp(off * (if strikes then 8 else 4), -most, most)
 			aimed = cannon and self.open >= Pilot.OPEN and math.abs(off) < DRIVE_AIMED
 		end
 	elseif wish.Magnitude > 0.1 then
 		local off = difference(self.yaw, yawOf(wish))
-		turn = math.clamp(off * 3.5, -DRIVE_TURN, DRIVE_TURN)
+		turn = math.clamp(off * 3.5, -DRIVE_TURN * agile, DRIVE_TURN * agile)
 		local slower = math.max(0, math.cos(off)) ^ 2 * (1 - 0.5 * self.open / Pilot.OPEN)
-		flow = self:root().LookVector * (DRIVE_SPEED * wish.Magnitude * slower)
+		flow = self:root().LookVector * (DRIVE_SPEED * quick * wish.Magnitude * slower)
 	end
 	self.aimed = if aimed then self.aimed + dt else 0
 	self.turn = approach(self.turn, turn, turnRate * dt)
@@ -232,7 +261,14 @@ function Pilot.drive(self: Pilot, dt: number, order: Order, field: Field)
 		end
 	end
 
-	self.flow = nudge(self.flow, flow, DRIVE_ACCELERATION * dt)
+	if dash > 0 then
+		self.flow = self:root().LookVector * dash
+	elseif self.dashing then
+		self.flow = self:root().LookVector * math.min(self.flow.Magnitude, DASH_END)
+	else
+		self.flow = nudge(self.flow, flow, DRIVE_ACCELERATION * math.max(quick, 1) * dt)
+	end
+	self.dashing = dash > 0
 	local place = self.position + self:velocity() * dt
 	-- It may have coasted over the edge without a driver; then it only can't go further.
 	local most = math.max(field.radius, out.Magnitude)
@@ -243,7 +279,7 @@ function Pilot.drive(self: Pilot, dt: number, order: Order, field: Field)
 	self.position = place
 	self.speed = math.max(self.flow:Dot(self:root().LookVector), 0)
 
-	self.open = if cannon then math.min(self.open + dt, Pilot.OPEN) else math.max(self.open - dt * CLOSE_SPEED, 0)
+	moveCannon(self, dt, cannon)
 end
 
 -- The driver's own client: writes down where it is now, by the clock of the server.

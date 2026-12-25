@@ -1,7 +1,8 @@
 --!strict
 -- Moves a mech on this client. The server only says where it goes and what it holds, in the attributes of the model:
 -- `Goal` and `Root` (CFrame), `Cannon`, `Guard`, `Down`, `Cheer` (boolean), `Open` (seconds), `Target` (Vector3 or nothing),
--- `Health`. A shot comes through the RemoteEvent `Shot` in the model, before it is fired; a punch and a hit through `Act`.
+-- `Health`, and until when it is frozen or in its fortress (`ChillUntil`, `FortressUntil`, by the clock of the server). A shot
+-- comes through the RemoteEvent `Shot` in the model, before it is fired; a punch, a power and a hit through `Act`.
 -- Every client computes the pose and the effects itself. With `Driven` it goes where `Move` says; when the player of this
 -- client is the driver (`Driver`, a user id), at once by the wishes in Helm.
 
@@ -14,6 +15,8 @@ local Helm = require(script.Parent.Helm)
 local Mech = require(script.Parent)
 local Motion = require(script.Parent.Motion)
 local Pilot = require(script.Parent.Pilot)
+local Pose = require(script.Parent.Pose)
+local Robots = require(script.Parent.Robots)
 local Shot = require(script.Parent.Shot)
 
 local Puppet = {}
@@ -27,31 +30,34 @@ local MOST_STEPS = 6
 local NAME_HEIGHT = 44
 -- The driver feels every step; less than those who stand beside it.
 local OWN_SHAKE = 0.4
--- A punch is thrown at an enemy within this distance, otherwise straight on.
-local NOTICES = Fight.PUNCH_REACH + 8
+-- A punch or a power goes for an enemy this much further than it reaches, otherwise straight on.
+local NOTICES = 8
+-- A dash is much faster than the news of it: so long around it, nothing pulls the mech to where the server saw it last.
+local DASH_AFTER = 0.35
 -- Where a hit is seen: height, and in front of the middle of the body or of the shield.
 local HIT_HEIGHT, HIT_FRONT, SHIELD_FRONT = 21, 6, 12
 
 -- Yields until every piece has arrived. Returns a function that lets go of the mech.
 function Puppet.attach(model: Model): () -> ()
-	local rig = Mech.rig()
-	local joints: { [string]: Motor6D } = {}
-	for _, piece in rig.pieces do
-		if piece.parent then
-			joints[piece.name] = model:WaitForChild(piece.name):WaitForChild("Joint") :: Motor6D
-		end
-	end
-	local hips = model:WaitForChild("Hips") :: BasePart
-	local center = CFrame.new(hips:GetAttribute("Center") :: Vector3)
-
+	local robot = Robots.of(model)
+	local size = robot.scale
+	local show = Pose.bind(model)
 	local effects = Effects.new(model)
 
 	local start = model:GetAttribute("Root") :: CFrame
-	local pilot = Pilot.new(start, model:GetAttribute("Open") :: number)
-	local motion = Motion.new(rig, start)
+	local pilot = Pilot.new(start, robot, model:GetAttribute("Open") :: number)
+	local motion = Motion.new((Mech :: any).rig(robot.id), Pose.scaled(start, 1 / size), robot)
 	Puppet.mechs[model] = pilot
 
+	-- The times a punch and a power started, and whether the punch has stepped forward.
+	local punchAt: number?, powerAt: number?
+	local stepped, released, struck = false, false, 0
+	local dashUntil = 0
+
 	local corrected = model:GetAttributeChangedSignal("Root"):Connect(function()
+		if workspace:GetServerTimeNow() < dashUntil then
+			return
+		end
 		local root, open = model:GetAttribute("Root") :: CFrame, model:GetAttribute("Open") :: number
 		if Helm.model == model and model:GetAttribute("Stamp") then
 			pilot:reconcile(model:GetAttribute("Stamp") :: number, root, open)
@@ -68,41 +74,46 @@ function Puppet.attach(model: Model): () -> ()
 		effects:charge()
 	end)
 
-	-- The time the punch started, and whether it has stepped forward.
-	local punchAt: number?
-	local stepped = false
 	local acts = (model:WaitForChild("Act") :: RemoteEvent).OnClientEvent:Connect(function(name, ...)
 		if name == "Punch" then
-			punchAt, stepped = ..., false
+			punchAt, stepped, struck = ..., false, 0
 			effects:punch()
+		elseif name == "Power" then
+			local at: number = ...
+			powerAt, released = at, false
+			if robot.power.speed then
+				dashUntil = at + robot.power.till + DASH_AFTER
+			end
+			effects:gather()
 		elseif name == "Hurt" then
-			local push: Vector3, stun: number, damage: number, blocked: boolean = ...
+			local kind: string, push: Vector3, stun: number, damage: number, blocked: boolean = ...
 			local way = if push.Magnitude > 0.01 then push.Unit else -pilot:root().LookVector
-			local strength = if blocked then 0.4 else math.clamp(damage / Fight.PUNCH_DAMAGE, 0.5, 1.3)
+			local strength = if blocked then 0.4 else math.clamp(damage / Fight.FULL_HIT, 0.3, 1.3)
 			pilot:shove(push, stun)
 			motion:hurt(pilot:root(), way, strength)
-			if
-				stun > 0
-				and punchAt
-				and workspace:GetServerTimeNow() - punchAt < Fight.PUNCH_HIT - Fight.PUNCH_COMMIT
-			then
+			local now = workspace:GetServerTimeNow()
+			if stun > 0 and punchAt and Fight.stopsPunch(robot, now - punchAt) then
 				punchAt = nil
 			end
+			if stun > 0 and powerAt and Fight.stopsPower(robot, now - powerAt) then
+				powerAt = nil
+				effects:calm()
+			end
 			local front = way * (if blocked then SHIELD_FRONT else HIT_FRONT)
-			effects:hurt(pilot.position + Vector3.yAxis * HIT_HEIGHT - front, way, strength, blocked)
+			effects:hurt(pilot.position + (Vector3.yAxis * HIT_HEIGHT - front) * size, way, strength, blocked, kind)
 		end
 	end)
 
 	local function wounds()
-		effects:wounds((model:GetAttribute("Health") :: number) / Fight.HEALTH)
+		effects:wounds((model:GetAttribute("Health") :: number) / robot.health)
 	end
 	local wounded = model:GetAttributeChangedSignal("Health"):Connect(wounds)
 	wounds()
 
-	-- The other mech that a punch would go for.
-	local function foe(): Vector3?
+	-- The other mech that a punch or a power would go for.
+	local function foe(reach: number): Vector3?
 		local best: Vector3?
-		local nearest = NOTICES
+		local nearest = reach + NOTICES
 		for other, theirs in Puppet.mechs do
 			local offset = theirs.position - pilot.position
 			if other ~= model and offset.Magnitude < nearest and offset:Dot(pilot:root().LookVector) > 0 then
@@ -116,14 +127,14 @@ function Puppet.attach(model: Model): () -> ()
 	-- The other mech that a shot on the ground at `target` would hit. Barrel and bolt go for its chest.
 	local function victim(target: Vector3): Pilot.Pilot?
 		for other, theirs in Puppet.mechs do
-			if other ~= model and Fight.shotDamage(target, theirs.position) > 0 then
+			if other ~= model and Fight.shotDamage(robot.shot, target, theirs.position) > 0 then
 				return theirs
 			end
 		end
 		return nil
 	end
 	local function chest(of: Pilot.Pilot): Vector3
-		return of.position + Vector3.yAxis * Fight.CHEST
+		return Fight.chest(of.robot, of.position)
 	end
 
 	local lastOpen, wasLocked = pilot.open, motion.locked
@@ -136,7 +147,8 @@ function Puppet.attach(model: Model): () -> ()
 				if shot then
 					effects:cancel()
 				end
-				shot, charge, punchAt = nil, 0, nil
+				shot, charge, punchAt, powerAt = nil, 0, nil, nil
+				effects:calm()
 				effects:fall()
 			else
 				pilot.stun = Fight.RISE
@@ -147,7 +159,7 @@ function Puppet.attach(model: Model): () -> ()
 			pilot.stun = math.max(pilot.stun, 0.1)
 		end
 		if shot then
-			charge = math.clamp(1 - (shot.at - now) / Shot.CHARGE, 0, 1)
+			charge = math.clamp(1 - (shot.at - now) / robot.shot.charge, 0, 1)
 			if now >= shot.at then
 				motion:kick()
 				local hit = victim(shot.target)
@@ -165,11 +177,23 @@ function Puppet.attach(model: Model): () -> ()
 		end
 
 		local punch = if punchAt then math.max(now - punchAt, 0) else nil
-		if punch and punch >= Fight.PUNCH_LENGTH then
+		if punch and punch >= robot.punch.length then
 			punch, punchAt = nil, nil
-		elseif punch and punch >= Fight.PUNCH_STEP and not stepped then
+		elseif punch and punch >= robot.punch.step and not stepped then
 			stepped = true
-			pilot:shove(pilot:root().LookVector * Fight.PUNCH_LUNGE, 0)
+			pilot:shove(pilot:root().LookVector * robot.punch.lunge, 0)
+		end
+		if punch and struck < #robot.punch.hits and punch >= robot.punch.hits[struck + 1] then
+			struck += 1
+			effects:strike(pilot:root())
+		end
+		local power = if powerAt then math.max(now - powerAt, 0) else nil
+		if power and power >= robot.power.length then
+			power, powerAt = nil, nil
+			effects:calm()
+		elseif power and power >= robot.power.release and not released then
+			released = true
+			effects:release(pilot:root())
 		end
 
 		local mine = Helm.model == model
@@ -177,7 +201,7 @@ function Puppet.attach(model: Model): () -> ()
 			-- The same rule as on the server, without waiting for it.
 			local energy = model:GetAttribute("Energy") :: number
 			guard = Helm.guard
-				and not (down or punch or shot)
+				and not (down or punch or power or shot)
 				and pilot.stun <= 0
 				and energy > (if guard then 0 else Fight.ENERGY_LEAST)
 		else
@@ -198,7 +222,8 @@ function Puppet.attach(model: Model): () -> ()
 		local cheer = model:GetAttribute("Cheer") == true
 		local goal = model:GetAttribute("Goal") :: CFrame
 		local cannon = model:GetAttribute("Cannon") == true
-		local pointed = if punch then foe() else target
+		local pointed = if punch then foe(robot.punch.reach) elseif power then foe(robot.power.reach) else target
+		pilot.chilled = now < (model:GetAttribute("ChillUntil") :: number)
 		if cannon and pointed then
 			local hit = victim(pointed)
 			pointed = if hit then chest(hit) else pointed
@@ -214,24 +239,26 @@ function Puppet.attach(model: Model): () -> ()
 					cannon = cannon,
 					target = target,
 					guard = guard,
-					punch = punch ~= nil,
+					punch = punch,
+					power = power,
 				}, field)
 			else
 				pilot:step(short, goal, cannon, target)
 			end
 			for other, theirs in Puppet.mechs do
 				if other ~= model then
-					pilot:apart(theirs.position, Fight.APART)
+					pilot:apart(theirs.position, Fight.apart(robot, theirs.robot))
 				end
 			end
 			pose = motion:step(short, {
-				root = pilot:root(),
-				velocity = pilot:velocity(),
+				root = Pose.scaled(pilot:root(), 1 / size),
+				velocity = pilot:velocity() / size,
 				turn = pilot.turn,
 				open = pilot.open,
-				target = pointed,
+				target = if pointed then pointed / size else nil,
 				charge = charge,
 				punch = punch,
+				power = power,
 				guard = guard,
 				down = down,
 				cheer = cheer,
@@ -248,10 +275,8 @@ function Puppet.attach(model: Model): () -> ()
 			Helm.root = pilot:root()
 			Helm.ready = pilot.aimed > 0 and not shot
 		end
-		hips.CFrame = pose.hips * center
-		for name, transform in pose.joints do
-			joints[name].Transform = transform
-		end
+		show(pose)
+		effects:swing(motion.strike.value, motion.strikeL.value)
 
 		if lastOpen <= 0 and pilot.open > 0 then
 			effects:open()
@@ -266,12 +291,12 @@ function Puppet.attach(model: Model): () -> ()
 
 	-- After the physics step, when the muzzle is where it will be drawn.
 	local drawn = RunService.PreRender:Connect(function(dt)
-		effects:update(dt, workspace:GetServerTimeNow(), charge, if shot then shot.target else nil, guard)
+		effects:update(dt, workspace:GetServerTimeNow(), charge, if shot then shot.target else nil, guard, pilot:root())
 		local driver = model:GetAttribute("Driver") :: number?
 		local rider = driver and Players:GetPlayerByUserId(driver)
 		local body = rider and rider.Character and rider.Character.PrimaryPart
 		if body and body.Anchored then
-			body.CFrame = pilot:root() + Vector3.yAxis * NAME_HEIGHT
+			body.CFrame = pilot:root() + Vector3.yAxis * (NAME_HEIGHT * size)
 		end
 	end)
 
