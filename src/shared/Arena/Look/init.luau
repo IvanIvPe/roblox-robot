@@ -5,6 +5,7 @@
 -- What the clients read: every part that takes the colour of a robot has `Team` (-1 for the half with x < 0, 1 for the other)
 -- and `Angle` (around the middle, in radians); a part of the audience also has `Fans`, the number of its group.
 
+local Boards = require(script.Boards)
 local City = require(script.City)
 local Cover = require(script.Cover)
 local Fans = require(script.Fans)
@@ -27,13 +28,19 @@ function Look.build(at: CFrame): Model
 	local model = Instance.new("Model")
 	model.Name = "Arena"
 	local items: { Kit.Item } = {}
-	for _, list in { Floor, Wall, Gate, Stands.items, Fans, Screens.items, Towers, City } do
+	for _, list in { Floor, Wall, Gate, Stands.items, Fans, Screens.items, Boards.items, Towers, City } do
 		table.move(list, 1, #list, #items + 1, items)
 	end
 	local count = Kit.build(items, model, at)
 	local screens = model:FindFirstChild("Screens") :: Folder
 	for _, angle in Screens.ANGLES do
 		Screens.part(at, angle).Parent = screens
+		count.parts += 1
+		count.triangles += 12
+	end
+	local boards = model:FindFirstChild("Boards") :: Folder
+	for _, angle in Boards.ANGLES do
+		Boards.part(at, angle).Parent = boards
 		count.parts += 1
 		count.triangles += 12
 	end

@@ -12,6 +12,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Commands = require(Shared:WaitForChild("Demo"):WaitForChild("Commands"))
 local Helm = require(Shared:WaitForChild("Mech"):WaitForChild("Helm"))
 local Letters = require(script.Parent:WaitForChild("Letters"))
+local Mine = require(script.Parent:WaitForChild("Mine"))
+local Points = require(Shared:WaitForChild("Mech"):WaitForChild("Points"))
 local Robots = require(Shared:WaitForChild("Mech"):WaitForChild("Robots"))
 local TAG = (require(Shared:WaitForChild("Mech")) :: any).TAG
 local remote = ReplicatedStorage:WaitForChild("MechCommand") :: RemoteEvent
@@ -149,6 +151,13 @@ local function arrange(touch: boolean, count: number)
 	list.Position = if touch then UDim2.new(1, -16, 0, 8) else UDim2.new(1, -16, 0.42, 0)
 end
 
+-- Whether the player has enough points for the next paint of the robot they fought with last.
+local function newColor(): boolean
+	local save = Mine.save
+	local goal = if save and Robots.byId[save.Robot] then Points.goal(save, save.Robot) else nil
+	return goal ~= nil and not goal.wins and goal.missing == 0
+end
+
 -- The power of the robot is not ready before this time.
 local powerAt = 0
 local wasWatching = false
@@ -173,6 +182,8 @@ local function refresh()
 		end
 		if command.name == "Power" then
 			loading = text
+		elseif command.name == "Choose" and newColor() then
+			text = "New color!"
 		end
 		if input == Enum.PreferredInput.KeyboardAndMouse then
 			local key = if mine and command.inside == Enum.KeyCode.MouseLeftButton
@@ -258,6 +269,7 @@ local function follow(mech: Instance)
 end
 
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
+Mine.changed.Event:Connect(refresh)
 ReplicatedStorage:GetAttributeChangedSignal("MechMode"):Connect(refresh)
 Players.LocalPlayer:GetAttributeChangedSignal("MechPlace"):Connect(refresh)
 CollectionService:GetInstanceAddedSignal(TAG):Connect(follow)

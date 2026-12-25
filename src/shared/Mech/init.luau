@@ -3,8 +3,10 @@
 -- piece with its own Motor6D, listed by Rig.luau and drawn in Bodies/.
 
 local Meshes = require(script.Meshes)
+local Paints = require(script.Paints)
 local Rig = require(script.Rig)
 local Robots = require(script.Robots)
+local Sheet = require(script.Sheet)
 
 local Mech = {}
 
@@ -29,6 +31,26 @@ function Mech.rig(id: string): Rig.Rig
 	return rig
 end
 
+-- The model carries a picture for each of its paints in this folder.
+local PAINTS = "Paints"
+
+-- Puts another paint on a robot, or on a copy of one: another picture on the same meshes, and other lights. Who reads
+-- `Robots.of` afterwards gets the colours of this paint too.
+function Mech.paint(model: Model, id: string)
+	local robot = Robots.painted(model:GetAttribute("Robot") :: string, id)
+	local picture = (model:FindFirstChild(PAINTS) :: any)[id].TextureContent
+	for _, part in model:GetChildren() do
+		if part:IsA("MeshPart") then
+			if part.Material == Enum.Material.Neon then
+				part.Color = robot.glow
+			elseif part:GetAttribute("Painted") then
+				part.TextureContent = picture
+			end
+		end
+	end
+	model:SetAttribute("Paint", id)
+end
+
 -- Builds the robot `id` standing on `ground`, looking along its -Z, in its own size. Yields: every mesh is made on the way.
 function Mech.build(ground: CFrame, id: string): Built
 	local robot = Robots.byId[id]
@@ -45,11 +67,12 @@ function Mech.build(ground: CFrame, id: string): Built
 
 	-- Making a mesh waits for the engine, so all pieces wait side by side.
 	local made: { [string]: { Meshes.Part } } = {}
+	local sheet = Sheet.new()
 	local waiting = #rig.pieces
 	local failure: string?
 	for _, piece in rig.pieces do
 		task.spawn(function()
-			local ok, parts, amount = pcall(Meshes.build, piece.shape, robot.glow)
+			local ok, parts, amount = pcall(Meshes.build, piece.shape, robot.glow, sheet)
 			if ok then
 				made[piece.name] = parts
 				triangles += amount
@@ -75,6 +98,9 @@ function Mech.build(ground: CFrame, id: string): Built
 			local part = entry.part
 			part.Name = if i == 1 then piece.name else `{piece.name}_{entry.kind}`
 			part.Size *= size
+			if entry.kind == "paint" then
+				part:SetAttribute("Painted", true)
+			end
 			part.CFrame = world * CFrame.new(entry.center * size)
 			part.Anchored = i == 1 and piece.parent == nil
 			if i > 1 then
@@ -102,6 +128,17 @@ function Mech.build(ground: CFrame, id: string): Built
 		end
 		bodies[piece.name], centers[piece.name] = body, center
 	end
+
+	local pictures = Instance.new("Folder")
+	pictures.Name = PAINTS
+	for _, paint in Paints.lists[id] do
+		local holder = Instance.new("Decal")
+		holder.Name = paint.id
+		holder.TextureContent = sheet:picture(Paints.swap(id, paint))
+		holder.Parent = pictures
+	end
+	pictures.Parent = model
+	Mech.paint(model, Paints.USUAL)
 
 	-- Tells the clients about a shot before it is fired; see Puppet.
 	local shot = Instance.new("RemoteEvent")

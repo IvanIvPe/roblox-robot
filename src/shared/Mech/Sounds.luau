@@ -103,6 +103,9 @@ local LIST: { [string]: Entry } = {
 	Tick = { id = 9114277338, from = 0.14, volume = 0.9, speed = 2.1, lasts = 0.09 },
 	Pick = { id = 9125672726, from = 0, volume = 0.4, speed = 1.5 },
 	Go = { id = 9117297453, from = 0.38, volume = 2.2, speed = 1.1, fade = 0.5, lasts = 1.2 },
+	-- A new paint: the same power up, higher. Points that are counted up: the zap, higher still.
+	Unlock = { id = 9117297453, from = 0.38, volume = 2.6, speed = 1.45, fade = 0.6, lasts = 1.4, exact = true },
+	Count = { id = 9114277338, from = 0.14, volume = 0.7, speed = 2.8, lasts = 0.06 },
 }
 
 local GLIDE = 1.6

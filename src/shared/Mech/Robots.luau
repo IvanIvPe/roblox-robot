@@ -3,6 +3,8 @@
 -- body of each is drawn in Bodies/<id>. The model carries its id in the attribute `Robot`.
 -- Distances are in studs, times in seconds, angles in degrees. The balance is measured with server/Balance.
 
+local Paints = require(script.Parent.Paints)
+
 export type Punch = {
 	-- How the arms move, see Motion: a thrust with the drill, a hook from the side, two cuts (the second one with the left
 	-- hand), or a smash on the ground.
@@ -351,9 +353,32 @@ local Robots = {
 	byId = byId,
 }
 
--- The robot of a model.
+local WHITE = Color3.new(1, 1, 1)
+local painted: { [string]: Robot } = {}
+
+-- The same robot with the lights of a paint: its shots, its bar and everything else on the screen follow from that.
+function Robots.painted(id: string, paint: string): Robot
+	local key = `{id}/{paint}`
+	local robot = painted[key]
+	if not robot then
+		robot = table.clone(byId[id])
+		local colors = Paints.byId[id][paint]
+		if colors.glow then
+			robot.glow = colors.glow
+			robot.bar = colors.bar or colors.glow
+			robot.snow = colors.glow:Lerp(WHITE, 0.3)
+		end
+		painted[key] = robot
+	end
+	return robot
+end
+
+-- The robot of a model, in the paint that it wears.
 function Robots.of(model: Instance): Robot
-	return byId[model:GetAttribute("Robot") :: string]
+	return Robots.painted(
+		model:GetAttribute("Robot") :: string,
+		(model:GetAttribute("Paint") :: string?) or Paints.USUAL
+	)
 end
 
 return Robots

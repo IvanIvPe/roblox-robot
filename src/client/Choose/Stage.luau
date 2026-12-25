@@ -7,10 +7,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
 local Motion = require(Mech:WaitForChild("Motion"))
+local Paints = require(Mech:WaitForChild("Paints"))
 local Pilot = require(Mech:WaitForChild("Pilot"))
 local Pose = require(Mech:WaitForChild("Pose"))
 local Robots = require(Mech:WaitForChild("Robots"))
-local rigOf = (require(Mech) :: any).rig
+local mech = require(Mech) :: any
+local rigOf, wear = mech.rig, mech.paint
 
 local Stage = {}
 Stage.__index = Stage
@@ -265,6 +267,8 @@ end
 -- A client loads a mesh when it has to draw it, piece by piece for up to three seconds, and the table looked empty so
 -- long. One copy of every robot stands behind the back wall, where nobody sees it, and is loaded there.
 -- (ContentProvider:PreloadAsync does nothing for meshes made by code; tried on 2026-12-25.)
+-- The pictures of the paints are loaded the same way: for a second a robot was pale all over when its paint was new here.
+-- One small piece of the robot wears each of them back there.
 function Stage.warm(self: Stage, robot: Robots.Robot, template: Model)
 	if self.warmed[robot.id] then
 		return
@@ -274,10 +278,27 @@ function Stage.warm(self: Stage, robot: Robots.Robot, template: Model)
 	local model = picture(template)
 	model:PivotTo(self.at * CFrame.new(((index - 0.5) / #Robots.list - 0.5) * SIDE, 0, BACK + 40))
 	model.Parent = self.folder
+
+	local small: MeshPart?
+	for _, part in template:GetChildren() do
+		if part:IsA("MeshPart") and part:GetAttribute("Painted") then
+			small = if small and small.Size.Magnitude <= part.Size.Magnitude then small else part
+		end
+	end
+	for i, paint in Paints.lists[robot.id] do
+		local piece = (small :: MeshPart):Clone()
+		piece:ClearAllChildren()
+		piece.Anchored = true
+		piece.CanCollide, piece.CanTouch, piece.CanQuery = false, false, false
+		piece.TextureContent = (template :: any).Paints[paint.id].TextureContent
+		piece.CFrame = self.at * CFrame.new((i - 3.5) * 6, 8 + 7 * index, BACK + 12)
+		piece.Parent = self.folder
+	end
 end
 
--- Puts a copy of `template` on the table; without a template the table stays empty in the robot's colour.
-function Stage.show(self: Stage, robot: Robots.Robot, template: Model?)
+-- Puts a copy of `template` in this paint on the table; without a template the table stays empty in the robot's colour.
+-- `robot` is the painted one (`Robots.painted`).
+function Stage.show(self: Stage, robot: Robots.Robot, paint: string, template: Model?)
 	if self.shown then
 		self.shown.model:Destroy()
 		self.shown = nil
@@ -289,6 +310,7 @@ function Stage.show(self: Stage, robot: Robots.Robot, template: Model?)
 		return
 	end
 	local model = picture(template)
+	wear(model, paint)
 	local shown: Shown = {
 		robot = robot,
 		model = model,
@@ -300,6 +322,17 @@ function Stage.show(self: Stage, robot: Robots.Robot, template: Model?)
 	self.shown = shown
 	self:step(0)
 	model.Parent = self.folder
+end
+
+-- Another paint on the robot that stands there: it goes on with what it does.
+function Stage.paint(self: Stage, robot: Robots.Robot, paint: string)
+	local shown = self.shown
+	if shown then
+		wear(shown.model, paint)
+		shown.robot = robot
+		self.wanted = robot.glow
+		self.flash = 1
+	end
 end
 
 -- One moment of the show. Everything is counted on a mech that stands still; the table turns what comes out.
@@ -395,10 +428,10 @@ function Stage.release(self: Stage)
 end
 
 -- Where the camera stands on a screen of this size, and its field of view. The robot is to be `across` (a share of the
--- screen, from the left): the camera looks straight ahead and stands beside the robot.
-function Stage.view(self: Stage, screen: Vector2, across: number): (CFrame, number)
+-- screen, from the left) with `free` to each side: the camera looks straight ahead and stands beside the robot.
+function Stage.view(self: Stage, screen: Vector2, across: number, free: number): (CFrame, number)
 	local aspect = screen.X / math.max(screen.Y, 1)
-	local height = math.max(SEEN_HEIGHT, SEEN_WIDTH / (2 * across * aspect))
+	local height = math.max(SEEN_HEIGHT, SEEN_WIDTH / (2 * free * aspect))
 	local distance = math.min(height / (2 * math.tan(math.rad(FOV / 2))), FARTHEST)
 	height = 2 * distance * math.tan(math.rad(FOV / 2))
 	-- To the right on the screen is -X here.

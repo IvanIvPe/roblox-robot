@@ -28,6 +28,7 @@ tests        one file per shared module
 | The first player gets no data | `PlayerAdded` was connected after they joined. Connect, then also loop over `Players:GetPlayers()` with the same function |
 | Data lost when leaving | The code in `PlayerRemoving` yields before it reads the character or the player's children, and they are gone (stricter since November 2026 `[C]`). Read first, yield later |
 | A list arrives with holes, keys turned into text | Remotes and JSON can't mix numbered and named keys. Send one kind |
+| The same colour is found again and again as a new one | `Color3` and `Vector2` are equal with `==`, but as keys of a table every one is its own. Use `color:ToHex()` or `tostring(vector)` as the key |
 | Two timers drift apart | Each side counts by itself. Send the **end time** once and compare it with `Workspace:GetServerTimeNow()` |
 | Memory grows with every window opened | Connections of destroyed things. Keep them in one cleanup list per window or player |
 

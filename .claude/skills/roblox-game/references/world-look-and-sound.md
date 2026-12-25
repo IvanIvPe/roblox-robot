@@ -63,6 +63,10 @@ candidates side by side, **labelled**, in the light of the game.
   a published game was not tried by us yet.
 - Such a model is empty or half there for 1-3 s when it is first shown → a client loads these meshes only when it has to draw them, and
   `ContentProvider:PreloadAsync` does nothing for them. Put a copy inside the camera's view but behind a wall, about 3 s earlier.
+- The same model in other colours, without making its meshes again: give each face a UV into a small picture with one square for each colour and shade
+  (`CreateEditableImage`, `WritePixelsBuffer`, `CreateDataModelContentAsync`), and change only `MeshPart.TextureContent`. The pictures arrive on clients like
+  the meshes; keep the ones that are not worn in the `TextureContent` of a `Decal`. They also load only when they are drawn, and until then the model is
+  pale: let a small hidden piece wear each picture early. Four robots with six paints each work this way in our mech game.
 - Hard-edged look: one normal for all three corners of a triangle, colours painted per face in three steps (top, side, underside).
 - Cartoon outline: the same solid grown by 0.1 studs along its corner normals, triangles reversed, near black, no shadow. Works on every
   piece by itself, unlike `Highlight`, which has a limit and draws one line around the whole model.

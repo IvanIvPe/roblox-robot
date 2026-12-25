@@ -11,9 +11,12 @@ local TweenService = game:GetService("TweenService")
 local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
 local Fight = require(Mech:WaitForChild("Fight"))
 local Helm = require(Mech:WaitForChild("Helm"))
+local Points = require(Mech:WaitForChild("Points"))
 local Robots = require(Mech:WaitForChild("Robots"))
 local Sounds = require(Mech:WaitForChild("Sounds"))
 local TAG = (require(Mech) :: any).TAG
+
+local Mine = require(script.Parent:WaitForChild("Mine"))
 
 local INK, SNOW = Color3.fromRGB(13, 17, 34), Color3.fromRGB(240, 247, 255)
 local GHOST, EMPTY = Color3.fromRGB(255, 236, 190), Color3.fromRGB(255, 70, 60)
@@ -21,9 +24,12 @@ local FROST, FIRE = Color3.fromRGB(150, 230, 255), Color3.fromRGB(255, 150, 60)
 local WIDTH, MIDDLE = 300, 64
 -- Seconds from the knockout until the winner is named.
 local NAMED = 2.2
+local GOLD = Color3.fromRGB(255, 208, 70)
+-- The points of a fight: seconds after the winner is named, how long they count up, and how long they stay.
+local GAIN_AFTER, GAIN_COUNTS, GAIN_STAYS = 0.5, 0.8, 5.5
 
 local player = Players.LocalPlayer
-local tick = Sounds.around("Tick")
+local tick, count, unlocked = Sounds.around("Tick"), Sounds.around("Count"), Sounds.around("Unlock")
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "MechFightHud"
@@ -87,6 +93,19 @@ line.Position = UDim2.new(0.5, 0, 0, 100)
 line.Size = UDim2.new(0.9, 0, 0, 24)
 line.Text = ""
 local note, noteUntil = "", 0
+
+-- Under the big words: what the fight gave, for what, and what comes next.
+local gained = text(gui, 34, Enum.TextXAlignment.Center)
+gained.TextColor3 = GOLD
+local reasons = text(gui, 18, Enum.TextXAlignment.Center)
+local goal = text(gui, 18, Enum.TextXAlignment.Center)
+for i, label in { gained, reasons, goal } do
+	label.AnchorPoint = Vector2.new(0.5, 0)
+	label.Position = UDim2.new(0.5, 0, 0.3, ({ 44, 84, 108 })[i])
+	label.Size = UDim2.new(0.9, 0, 0, if i == 1 then 38 else 22)
+	label.Text = ""
+end
+local gainUntil = 0
 
 type Side = {
 	model: Instance?,
@@ -246,6 +265,62 @@ local function follow(model: Instance)
 	end)
 end
 
+local function showGain(gain: Points.Gain)
+	local save = Mine.save
+	if gain.points == 0 or not save then
+		return
+	end
+	local mine = os.clock() + GAIN_STAYS
+	gainUntil = mine
+	local parts = {}
+	for _, one in gain.lines do
+		table.insert(parts, `{one.text} +{one.points}`)
+	end
+	reasons.Text = table.concat(parts, "     ")
+	-- What the robot of this fight can get next.
+	local model = Helm.model
+	local id = if model then model:GetAttribute("Robot") :: string else save.Robot
+	local robot = Robots.byId[id]
+	local aim = if robot then Points.goal(save, id) else nil
+	goal.Text, goal.TextColor3 = "", SNOW
+	local ready = false
+	if aim then
+		local name = `{aim.paint.name} for {robot.name}`
+		-- It has just become possible, not three fights ago.
+		ready = aim.missing == 0 and not aim.wins and save.Points - gain.points < (aim.paint.price or 0)
+		if aim.missing == 0 then
+			goal.Text, goal.TextColor3 = `New color ready: {name}. Unlock it where you choose robots.`, GOLD
+		elseif aim.wins then
+			goal.Text = `Hard wins to go: {aim.missing}. Then: {name}`
+		else
+			goal.Text = `{Points.amount(aim.missing)} to go: {name}`
+		end
+	end
+	local steps = math.min(gain.points, 14)
+	for i = 1, steps do
+		if gainUntil ~= mine then
+			return
+		end
+		gained.Text = `+{math.round(gain.points * i / steps)} POINTS`
+		if gui.Enabled then
+			Sounds.play(count)
+		end
+		task.wait(GAIN_COUNTS / steps)
+	end
+	if ready and gui.Enabled then
+		Sounds.play(unlocked)
+	end
+end
+
+Mine.gained.Event:Connect(function(gain: Points.Gain)
+	-- The state of the fight may come a moment later than this.
+	task.wait(0.2)
+	if ReplicatedStorage:GetAttribute("MechFight") == "over" then
+		task.wait(NAMED + GAIN_AFTER)
+	end
+	showGain(gain)
+end)
+
 -- 3, 2, 1, FIGHT! by the clock of the server, so that everybody starts at the same moment.
 local start, last = 0, 0
 local function countDown(now: number)
@@ -283,6 +358,9 @@ local function update(dt: number)
 	if state ~= "over" then
 		countDown(now)
 	end
+	-- Not in front of the crosshair, when the next fight starts early because somebody has left.
+	local gains = os.clock() < gainUntil and ReplicatedStorage:GetAttribute("MechFight") ~= "on"
+	gained.Visible, reasons.Visible, goal.Visible = gains, gains, gains
 	local waits = player:GetAttribute("MechPlace") :: number?
 	local noted = os.clock() < noteUntil
 	-- Both are written in the same place.

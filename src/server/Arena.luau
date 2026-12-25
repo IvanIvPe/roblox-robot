@@ -17,6 +17,9 @@ Arena.__index = Arena
 local LIFT = 0.5
 -- The invisible walls hold players in; nobody jumps over them.
 local WALL_HEIGHT, WALL_THICK = 70, 6
+-- A plain floor just under the plates. Once the mesh of the plates never arrived at one client, and there was the grey
+-- ground of the place instead.
+local PLAIN, PLAIN_DEPTH, PLAIN_HEIGHT = Color3.fromRGB(51, 56, 73), 0.3, 0.12
 
 type Data = {
 	at: CFrame,
@@ -56,6 +59,11 @@ function Arena.new(ground: CFrame): Arena
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("At", at)
 	column(Plan.WALL + 8, 4, at * CFrame.new(0, -4, 0), model)
+	local plain = column(Plan.WALL + 2, PLAIN_HEIGHT, at * CFrame.new(0, -PLAIN_DEPTH - PLAIN_HEIGHT, 0), model)
+	plain.Name = "Plain"
+	plain.CanCollide, plain.CanQuery = false, false
+	plain.Material = Enum.Material.SmoothPlastic
+	plain.Color, plain.Transparency = PLAIN, 0
 	local wide = 2 * (Plan.WALL + WALL_THICK) * math.tan(math.pi / Plan.SIDES)
 	for i = 1, Plan.SIDES do
 		local side = at

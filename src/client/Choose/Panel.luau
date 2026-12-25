@@ -1,6 +1,6 @@
 --!strict
 -- What lies over the hangar: four cards at the bottom left, one plate on the right with the chosen robot, the robot and the
--- level of the computer (or who fights now) and the big button, and an X. It only draws and says what was pressed; init.client decides what happens.
+-- level of the computer (or who fights now) and the big button, and an X; above the cards the paints of the robot (Colors). It only draws and says what was pressed; init.client decides what happens.
 -- Everything is measured for a small phone in landscape; one number makes it larger on a big screen.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,18 +10,17 @@ local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
 local Levels = require(Mech:WaitForChild("Levels"))
 local Robots = require(Mech:WaitForChild("Robots"))
 
+local Colors = require(script.Parent:WaitForChild("Colors"))
+local Draw = require(script.Parent:WaitForChild("Draw"))
+
 local Panel = {}
 Panel.__index = Panel
 
-local INK, SNOW = Color3.fromRGB(13, 17, 34), Color3.fromRGB(240, 247, 255)
-local NAVY, MIST = Color3.fromRGB(20, 28, 58), Color3.fromRGB(178, 194, 220)
--- An empty cell of a bar, and the edge of a card that is not chosen.
-local EMPTY = Color3.fromRGB(50, 61, 100)
+local INK, SNOW, NAVY, MIST, EMPTY = Draw.INK, Draw.SNOW, Draw.NAVY, Draw.MIST, Draw.EMPTY
+local BLACK, BOLD, MEDIUM = Draw.BLACK, Draw.BOLD, Draw.MEDIUM
+local corner, border, frame, text, put, shine, button =
+	Draw.corner, Draw.border, Draw.frame, Draw.text, Draw.put, Draw.shine, Draw.button
 local RED = Color3.fromRGB(255, 92, 78)
-
-local BLACK = Font.fromEnum(Enum.Font.GothamBlack)
-local BOLD = Font.fromEnum(Enum.Font.GothamBold)
-local MEDIUM = Font.fromEnum(Enum.Font.GothamMedium)
 
 -- The screen that everything is measured for, and how much larger or smaller it may get.
 local HOLD_X, HOLD_Y = 667, 318
@@ -35,11 +34,16 @@ local PAD = 10
 local TOUCH = 44
 -- The chosen card stands this much higher.
 local RISE = 6
+-- The cards with that, and with the line of help above them.
+local HELP = 22
+local SHELF = CARD_HEIGHT + RISE + HELP
 local QUICK = TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
 type Card = { button: TextButton, line: UIStroke, label: TextLabel, shade: Frame, x: number, word: string }
 export type Events = {
 	pick: (id: string) -> (),
+	paint: (id: string) -> (),
+	unlock: () -> (),
 	-- The next enemy, and the next level of the computer.
 	enemy: () -> (),
 	level: () -> (),
@@ -52,6 +56,7 @@ type Data = {
 	-- Under everything else: dragging it turns the robot.
 	area: Frame,
 	cards: { [string]: Card },
+	colors: Colors.Colors,
 	groups: { Frame },
 	scales: { UIScale },
 	name: TextLabel,
@@ -81,66 +86,6 @@ type Data = {
 	state: State,
 }
 export type Panel = typeof(setmetatable({} :: Data, Panel))
-
-local function corner(parent: Instance, radius: number)
-	local round = Instance.new("UICorner")
-	round.CornerRadius = UDim.new(0, radius)
-	round.Parent = parent
-end
-
-local function border(parent: Instance, color: Color3, thickness: number): UIStroke
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = color
-	stroke.Thickness = thickness
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = parent
-	return stroke
-end
-
-local function frame(parent: Instance, x: number, y: number, w: number, h: number, color: Color3?): Frame
-	local new = Instance.new("Frame")
-	new.Position = UDim2.fromOffset(x, y)
-	new.Size = UDim2.fromOffset(w, h)
-	new.BorderSizePixel = 0
-	if color then
-		new.BackgroundColor3 = color
-	else
-		new.BackgroundTransparency = 1
-	end
-	new.Parent = parent
-	return new
-end
-
-local function text(parent: Instance, size: number, font: Font, color: Color3): TextLabel
-	local label = Instance.new("TextLabel")
-	label.BackgroundTransparency = 1
-	label.FontFace = font
-	label.TextSize = size
-	label.TextColor3 = color
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Text = ""
-	if font == BLACK then
-		local stroke = Instance.new("UIStroke")
-		stroke.Color = INK
-		stroke.Thickness = math.max(size / 11, 1.5)
-		stroke.Parent = label
-	end
-	label.Parent = parent
-	return label
-end
-
-local function put(label: GuiObject, x: number, y: number, w: number, h: number)
-	label.Position = UDim2.fromOffset(x, y)
-	label.Size = UDim2.fromOffset(w, h)
-end
-
--- The same light from above as on the bars of the fight.
-local function shine(parent: Instance)
-	local gradient = Instance.new("UIGradient")
-	gradient.Rotation = 90
-	gradient.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(165, 165, 185))
-	gradient.Parent = parent
-end
 
 -- A small sign for each robot, drawn from plain frames: snowflake, ember, two blades, block of iron.
 local function mark(parent: Instance, robot: Robots.Robot, x: number, y: number, size: number)
@@ -182,13 +127,6 @@ function Panel.new(events: Events): Panel
 	gui.DisplayOrder = 20
 	gui.Enabled = false
 
-	-- Around the button that a gamepad is on.
-	local ring = Instance.new("Frame")
-	ring.BackgroundTransparency = 1
-	ring.Size = UDim2.fromScale(1, 1)
-	corner(ring, 9)
-	border(ring, SNOW, 4)
-
 	local groups: { Frame }, scales: { UIScale } = {}, {}
 	-- Stands in a lower corner: `side` 0 is the left one, 1 the right one.
 	local function group(side: number, w: number, h: number): Frame
@@ -199,17 +137,6 @@ function Panel.new(events: Events): Panel
 		scale.Parent = new
 		table.insert(groups, new)
 		table.insert(scales, scale)
-		return new
-	end
-	local function button(parent: Instance, x: number, y: number, w: number, h: number, color: Color3): TextButton
-		local new = Instance.new("TextButton")
-		put(new, x, y, w, h)
-		new.BackgroundColor3 = color
-		new.BorderSizePixel = 0
-		new.Text = ""
-		new.SelectionImageObject = ring
-		corner(new, 8)
-		new.Parent = parent
 		return new
 	end
 
@@ -336,12 +263,12 @@ function Panel.new(events: Events): Panel
 
 	-- The cards at the bottom left, with room above for the chosen one to rise and for one line of help.
 	local count = #Robots.list
-	local shelf = group(0, count * CARD_WIDTH + (count - 1) * GAP, CARD_HEIGHT + RISE + 22)
+	local shelf = group(0, count * CARD_WIDTH + (count - 1) * GAP, SHELF)
 	shelf.Name = "Cards"
 	local cards: { [string]: Card } = {}
 	for i, robot in Robots.list do
 		local x = (i - 1) * (CARD_WIDTH + GAP)
-		local card = button(shelf, x, RISE + 22, CARD_WIDTH, CARD_HEIGHT, INK)
+		local card = button(shelf, x, RISE + HELP, CARD_WIDTH, CARD_HEIGHT, INK)
 		card.Name = robot.id
 		card.BackgroundTransparency = 0.12
 		mark(card, robot, CARD_WIDTH / 2 - 13, 7, 26)
@@ -364,6 +291,11 @@ function Panel.new(events: Events): Panel
 			events.pick(robot.id)
 		end)
 	end
+	-- Its height above the shelf comes from `arrange`.
+	local wardrobe = group(0, Colors.WIDTH, Colors.HEIGHT)
+	wardrobe.Name = "Colors"
+	local colors = Colors.new(wardrobe, events.paint, events.unlock)
+
 	local hint = text(shelf, 14, BOLD, SNOW)
 	hint.Name = "Hint"
 	put(hint, 2, 0, shelf.Size.X.Offset, 16)
@@ -391,6 +323,7 @@ function Panel.new(events: Events): Panel
 			gui = gui,
 			area = area,
 			cards = cards,
+			colors = colors,
 			groups = groups,
 			scales = scales,
 			name = name,
@@ -437,12 +370,15 @@ function Panel.arrange(self: Panel)
 	for _, each in self.scales do
 		each.Scale = scale
 	end
+	self.colors.group.Position = UDim2.new(0, EDGE, 1, -EDGE - SHELF * scale - EDGE)
 	local width = size.X - PLATE * scale - 2 * EDGE
 	local height = size.Y - (CARD_HEIGHT + RISE) * scale - EDGE
 	self.area.Size = UDim2.fromOffset(width, height)
 	for label, y in { [self.building] = 0.5, [self.message] = 0.8 } :: { [TextLabel]: number } do
-		label.Position = UDim2.fromOffset(width / 2, height * y)
-		label.Size = UDim2.fromOffset(width / scale - 12, 44)
+		-- Between the paints and the plate.
+		local from = EDGE + Colors.WIDTH * scale
+		label.Position = UDim2.fromOffset((from + width) / 2, height * y)
+		label.Size = UDim2.fromOffset((width - from) / scale - 12, 44)
 		local own = label:FindFirstChildOfClass("UIScale")
 		if own then
 			own.Scale = scale
@@ -450,15 +386,17 @@ function Panel.arrange(self: Panel)
 	end
 end
 
--- The middle of the part of the screen that is free for the robot, as shares of the whole screen.
+-- Where the robot is to be on the screen, between the paints and the plate: its middle, and how much is free to each side
+-- of that. Both are shares of the width of the whole screen.
 function Panel.free(self: Panel, screen: Vector2): Vector2
 	local size = self.gui.AbsoluteSize
 	local scale = factor(size)
 	local left = (screen.X - size.X) / 2
-	return Vector2.new((left + (size.X - PLATE * scale - 2 * EDGE) / 2) / screen.X, 0)
+	local from, to = EDGE + Colors.WIDTH * scale, size.X - PLATE * scale - 2 * EDGE
+	return Vector2.new((left + (from + to) / 2) / screen.X, (to - from) / 2 / screen.X)
 end
 
--- Fills in everything about the chosen robot.
+-- Fills in everything about the chosen robot, in the colours of the paint it wears.
 function Panel.choose(self: Panel, robot: Robots.Robot)
 	self.chosen = robot
 	local color = robot.bar
@@ -477,7 +415,7 @@ function Panel.choose(self: Panel, robot: Robots.Robot)
 	end
 	for id, card in self.cards do
 		local mine = id == robot.id
-		local rise = if mine then 22 else 22 + RISE
+		local rise = if mine then HELP else HELP + RISE
 		TweenService:Create(card.button, QUICK, { Position = UDim2.fromOffset(card.x, rise) }):Play()
 		card.button.BackgroundColor3 = if mine then INK:Lerp(color, 0.38) else INK
 		card.line.Color = if mine then color else EMPTY

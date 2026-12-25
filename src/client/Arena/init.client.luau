@@ -8,6 +8,7 @@ local Rules = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Arena")
 local Light = require(Rules:WaitForChild("Light"))
 local Plan = require(Rules:WaitForChild("Plan"))
 
+local Board = require(script:WaitForChild("Board"))
 local Covers = require(script:WaitForChild("Covers"))
 local Crowd = require(script:WaitForChild("Crowd"))
 local Noise = require(script:WaitForChild("Noise"))
@@ -29,4 +30,5 @@ if look then
 	whole(look)
 	Crowd.watch(look)
 	Screens.watch(look)
+	Board.watch(look)
 end

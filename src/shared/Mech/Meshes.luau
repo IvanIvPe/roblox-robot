@@ -1,26 +1,17 @@
 --!strict
 -- Turns a Shape into MeshParts: the painted armour, its glowing strips and the dark line around it.
 -- Nothing is uploaded: the meshes are made in memory each time.
+-- With a Sheet the armour takes its colours from a picture, which can be changed later; without one they are in the mesh.
 
 local AssetService = game:GetService("AssetService")
 
 local Palette = require(script.Parent.Palette)
 local Shape = require(script.Parent.Shape)
+local Sheet = require(script.Parent.Sheet)
 
 local Meshes = {}
 
--- Snow in the shade is blue, not grey.
-local SNOW_TOP, SNOW_SIDE, SNOW_UNDER =
-	Color3.fromRGB(250, 253, 255), Color3.fromRGB(214, 230, 247), Color3.fromRGB(163, 198, 234)
-
--- Light painted into the armour in three steps, like a cartoon, on top of the real light.
-local function shade(color: Color3, normal: Vector3): Color3
-	if color == Palette.Frost.snow then
-		return if normal.Y > 0.45 then SNOW_TOP elseif normal.Y > -0.35 then SNOW_SIDE else SNOW_UNDER
-	end
-	local k = if normal.Y > 0.3 then 1.14 elseif normal.Y > -0.18 then 0.98 else 0.66
-	return Color3.new(math.min(color.R * k, 1), math.min(color.G * k, 1), math.min(color.B * k, 1))
-end
+local WHITE = Color3.new(1, 1, 1)
 
 -- Pushes every corner out along the faces that meet there, so that the line is about equally wide everywhere.
 local function grown(solid: Shape.Solid): { Vector3 }
@@ -77,7 +68,12 @@ end
 
 type Kind = "paint" | "glow" | "line"
 
-local function make(solids: { Shape.Solid }, kind: Kind, light: Color3): (MeshPart, Vector3, number)
+local function make(
+	solids: { Shape.Solid },
+	kind: Kind,
+	light: Color3,
+	sheet: Sheet.Sheet?
+): (MeshPart, Vector3, number)
 	local corners = {}
 	for i, solid in solids do
 		corners[i] = if kind == "line" then grown(solid) else solid.points
@@ -85,7 +81,9 @@ local function make(solids: { Shape.Solid }, kind: Kind, light: Color3): (MeshPa
 	local center = middle(corners)
 
 	local mesh = AssetService:CreateEditableMesh()
-	local colors: { [Color3]: number } = {}
+	-- By their text: as keys two equal Color3 or Vector2 are not the same.
+	local colors: { [string]: number } = {}
+	local places: { [string]: number } = {}
 	local count = 0
 	for i, solid in solids do
 		local ids = {}
@@ -106,11 +104,20 @@ local function make(solids: { Shape.Solid }, kind: Kind, light: Color3): (MeshPa
 			local face = mesh:AddTriangle(ids[t.a], ids[b], ids[c])
 			local normalId = mesh:AddNormal(normal)
 			mesh:SetFaceNormals(face, { normalId, normalId, normalId })
-			local color = if kind == "paint" then shade(t.color, normal) else Color3.new(1, 1, 1)
-			local colorId = colors[color]
+			if kind == "paint" and sheet then
+				local place = sheet:place(t.color, normal)
+				local placeId = places[tostring(place)]
+				if not placeId then
+					placeId = mesh:AddUV(place)
+					places[tostring(place)] = placeId
+				end
+				mesh:SetFaceUVs(face, { placeId, placeId, placeId })
+			end
+			local color = if kind == "paint" and not sheet then Sheet.shade(t.color, normal) else WHITE
+			local colorId = colors[color:ToHex()]
 			if not colorId then
 				colorId = mesh:AddColor(color, 1)
-				colors[color] = colorId
+				colors[color:ToHex()] = colorId
 			end
 			mesh:SetFaceColors(face, { colorId, colorId, colorId })
 			count += 1
@@ -137,7 +144,7 @@ local function make(solids: { Shape.Solid }, kind: Kind, light: Color3): (MeshPa
 		part.Color = Palette.line
 		part.CastShadow = false
 	else
-		part.Color = Color3.new(1, 1, 1)
+		part.Color = WHITE
 	end
 	return part, center, count
 end
@@ -146,14 +153,14 @@ export type Part = { part: MeshPart, center: Vector3, kind: string, count: numbe
 
 -- The parts of one piece, with lights of the colour `light`. `center` is where the middle of the part lies in the frame of
 -- the piece.
-function Meshes.build(shape: Shape.Shape, light: Color3): ({ Part }, number)
+function Meshes.build(shape: Shape.Shape, light: Color3, sheet: Sheet.Sheet?): ({ Part }, number)
 	local parts: { Part } = {}
 	local triangles = 0
 	local function add(solids: { Shape.Solid }, kind: Kind)
 		if #solids == 0 then
 			return
 		end
-		local part, center, count = make(solids, kind, light)
+		local part, center, count = make(solids, kind, light, sheet)
 		table.insert(parts, { part = part, center = center, kind = kind, count = count })
 		triangles += count
 	end

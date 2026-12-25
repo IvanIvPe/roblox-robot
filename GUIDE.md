@@ -1,7 +1,8 @@
 # Fighting mechs: where everything is
 
 Four big mechs made completely by code: no uploaded meshes, no Store models. A player chooses one and fights the computer or another
-player in a hi-tech arena with an audience and covers that break. The others wait in a line and watch.
+player in a hi-tech arena with an audience and covers that break. The others wait in a line and watch. Fights give points, points unlock
+paints for the robots, and a board on the wall shows the best players.
 Read this before searching the code.
 
 | Robot | Looks | Punch | Shot | Power |
@@ -16,7 +17,10 @@ Read this before searching the code.
 | `src/shared/Mech/Robots.luau` | **The four robots in numbers**: name, colours, size, health, pace, punch, shot, shield, power. Balance is changed here |
 | `src/shared/Mech/init.luau` | `Mech.build(ground, id)` makes the model (yields); `Mech.rig(id)` only the list of pieces; `Mech.TAG`, `Mech.FOLDER` |
 | `src/shared/Mech/Shape.luau` | Geometry: `plate`, `loft`, `box`, `lathe`, `tube`, `shell`, `rings`, `both`, `mirrored`, `scale` |
-| `src/shared/Mech/Meshes.luau` | A Shape into MeshParts: paint (vertex colours, three cartoon shades), glow (Neon), the dark line |
+| `src/shared/Mech/Meshes.luau` | A Shape into MeshParts: paint (three cartoon shades, from a Sheet or as vertex colours), glow (Neon), the dark line |
+| `src/shared/Mech/Sheet.luau` | The colours of a robot as a small picture that its meshes point into. Another picture is another paint |
+| `src/shared/Mech/Paints.luau` | **The paints of every robot**: names, prices, colours |
+| `src/shared/Mech/Points.luau` | **What a fight is worth** and what one gets for it: points, wins, buying, the next goal. Pure rules |
 | `src/shared/Mech/Rig.luau` | Pieces and joints; `pair` draws the right one and mirrors it to the left |
 | `src/shared/Mech/Palette.luau` | The colours the pieces are drawn in, one set for each robot |
 | `src/shared/Mech/Bodies/<id>/` | The body of each robot, one file for each part of it. `Bodies/Cannon.luau` is the barrel they all have inside the right arm |
@@ -34,12 +38,17 @@ Read this before searching the code.
 | `src/shared/Mech/Shake.luau` | Client: camera shake; off when the player has reduced motion switched on |
 | `src/shared/Mech/Templates.luau` | Small meshes made once on the server: core and bolt of the shot, lumps, ring |
 | `src/shared/Arena/Plan.luau` | **The arena in numbers**: size, starts, places and size of the covers. Rules, models and Balance all read it |
-| `src/shared/Arena/Look/` | What the arena looks like, one file for each part of it: `build`, `cover` |
+| `src/shared/Arena/Look/` | What the arena looks like, one file for each part of it: `build`, `cover`. `Boards` are the two leaderboards |
 | `src/shared/Arena/Light.luau` | Client: the evening in the arena, daylight in the hangar |
 | `src/shared/Demo/` | `Commands` (the buttons), `Check` (measures the motion), `Preview` (frozen copies in a row, in Edit) |
 | `src/server/Demo.server.luau` | The fights in the test place: builds the four robots, puts two of them in the arena, countdown, rounds, checks the choice, the commands and the wishes of the drivers |
 | `src/server/Match.luau` | **Who fights whom**: the two corners, the line, who stays after a match. Pure rules, no instances and no time |
 | `src/server/MatchCheck.luau` | Plays the rules of `Match` with names; the last line must be `PASS: all 37` |
+| `src/server/Progress.luau` | **Loads, changes and saves what players have reached.** The only one that touches a save; `MechPaint` buys and wears |
+| `src/server/Save.luau` | The shape of a save, and its repair when it is loaded |
+| `src/server/Ranking.luau` | The leaderboard: an ordered data store, the ten best in the attribute `MechTop` |
+| `src/server/ProgressCheck.luau` | Plays the rules of `Points`, `Paints` and `Save`; the last line must be `PASS: all 69` |
+| `src/server/Packages/ProfileStore.luau` | A library, not ours (`licenses/`): one session for each player, autosave. Don't change it, StyLua and Selene leave it out |
 | `src/server/Arena.luau` | Puts the arena into the place: invisible walls, floor and covers at once, the look some seconds later |
 | `src/server/Ring.luau` | The covers in a fight: health, breaking, coming back. No instances, so Balance has them too |
 | `src/server/Fighter.luau` | One mech on the server: weapons, power, shield, health, what hits left behind. Whoever commands it only writes wishes into it |
@@ -49,9 +58,10 @@ Read this before searching the code.
 | `src/server/Clock.luau` | The time the fight counts with; Balance runs it faster |
 | `src/server/Ground.luau` | The height of the ground under a point |
 | `src/server/Cockpit.luau` | Getting in and out, one for each corner: the prompt, the driver, the hidden character |
-| `src/client/Choose/` | The screen where the player chooses: `init` (keys, camera, asks the server), `Stage` (the hangar, 3000 studs up, only on this client), `Panel` (the words and buttons) |
+| `src/client/Choose/` | The screen where the player chooses: `init` (keys, camera, asks the server), `Stage` (the hangar, 3000 studs up, only on this client), `Panel` (the words and buttons), `Colors` (points and paints), `Draw` (what both are drawn with) |
+| `src/client/Mine.luau` | The own save as the server said it last, for everything on the screen that needs it |
 | `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Buttons` (demo buttons, keys, gamepad, what the player points at), `Drive` (camera, crosshair and the wishes of the driver), `Watch` (the camera of a player who watches), `Letters` (text whose letters shake) |
-| `src/client/Arena/` | The arena comes alive: `Story` (tells the others what happens in the fight), `Covers` (plates fly off), `Crowd` (audience and lights), `Screens`, `Noise` (the audience and the horn), `View` (the camera of a player on foot stays inside) |
+| `src/client/Arena/` | The arena comes alive: `Story` (tells the others what happens in the fight), `Covers` (plates fly off), `Crowd` (audience and lights), `Screens`, `Board` (what the leaderboards show), `Noise` (the audience and the horn), `View` (the camera of a player on foot stays inside) |
 
 ## How it works
 
@@ -145,6 +155,27 @@ hangar use clones, so choosing a robot takes no time.
   0.2 s. Without it a player with a slow connection could block nothing. Against the computer nothing waits.
 - With the same time for both, the order in which the two mechs are updated is drawn by lot every frame.
 
+## Points, paints and saving
+
+- Against the computer a won round gives 10 (Easy), 20, 35 or 55 (Extreme), a lost one up to 40% of that, by how far the enemy was hurt. Against a player:
+  25 a round, up to 10 for a lost one, 50 more for the match. The first win of a day (UTC) gives 50.
+- Two players who have met 8 times within an hour (`OFTEN`) get a quarter, or friends could lose to each other on purpose. Who leaves a match after a
+  round, or after 15 s (`GIVES_UP`), gives it to the other one.
+- Points only buy paints, nobody gets stronger. Each robot has six: the first is free, four cost 60, 250, 700 and 1500, **Gold can't be bought**: 25 hard
+  wins (Hard, Extreme or against players) with that robot. On Normal a player has the first after about 5 minutes and all of one robot after
+  about 3.5 hours (`Points.table()`).
+- `Points` is what can be spent, `Earned` never goes down and is the score of the leaderboard.
+- `Mech.paint(model, id)` puts another picture on the same meshes. The pictures wait in the folder `Paints` of every robot. The model says its paint in
+  the attribute `Paint`, and `Robots.of(model)` gives the robot with the lights of that paint, so shots, bars, audience and screens follow by themselves.
+- The computer wears any paint that can be bought, Gold on Extreme, and never the same as an equal robot of the player.
+- **Without a loaded save nothing is counted and nothing is written**; the player may fight and reads why. The stores are `MechSave` and
+  `MechScore`; in Studio both end in `_StudioTest`.
+- Never change the `id` of a paint or a robot: they are saved. Unknown ones stay in the save.
+- `MechProgress` (server to one client) sends the save and the gain of a fight. `MechPaint(robot, paint, buy)` is a wish, the server checks everything.
+- On the choice screen everybody may try every paint on: F next paint, R unlocks. The own ones are worn at once.
+- "Studio Access to API Services" is off in "Robot Fight", so in Studio everything works but is gone when the test ends. The real stores were never
+  tried. When the owner registers `MechScore` in Creator Hub (Leaderboard), Roblox shows it in its own player list too.
+
 ## The arena
 
 - Its frame lies in the middle, on top of the floor (0.5 over the ground of the place): the first mech starts on -X. Everything is the same on both
@@ -157,6 +188,8 @@ hangar use clones, so choosing a robot takes no time.
 - The invisible walls have `CanQuery` off: the camera of a driver can be outside of the ring, and the crosshair must not stop there.
 - A cover is a model with the tag `MechCover` and the attributes `Radius`, `Health` (0 to 1), `Standing` and `From` (where the last hit came from: that
   side loses its plate). The colliders are there at once, the child `Look` some seconds later.
+- Once (2026-12-25) the mesh of the floor plates never arrived at one of two clients: the parts were there, nothing was drawn. It did not happen again
+  with the same steps, and we don't know why. Since then the plain disc `Plain` lies under the plates, so a dark floor is there in any case.
 - The clients wait until as many parts have arrived as the attribute `Parts` of a `Look` says (`whole`).
 - Parts with the attribute `Team` (-1 or 1) take the colour of the robot on their half; with `Fans` they are audience and jump. All of it is
   moved and coloured on the client only.
@@ -176,6 +209,7 @@ hangar use clones, so choosing a robot takes no time.
   enough: in low quality, also in the first seconds of a Play, Roblox does not draw them, and the robot was nearly black in the evening light.
 - `Stage.warm` keeps one hidden copy of every robot behind the back wall. A client loads our meshes only when it draws them, and without
   the copies the table was empty for 1 to 3 s at the first look at a robot. In the first seconds after joining it can still happen.
+  The pictures of the paints need the same: one small piece for each paint wears it back there, or a new paint is pale for more than a second.
 
 ## How it shoots
 
@@ -221,7 +255,7 @@ hangar use clones, so choosing a robot takes no time.
 5. After a change in Motion, Pilot, Shot or Fight, from the command bar in Edit; it must say PASS:
    `print(require(game.ReplicatedStorage.Shared:Clone().Demo.Check)())` (all robots; with an id only that one). The line `ring` throws and drives each robot around between the covers.
    After a change in Robots, Fight, Fighter or Brain also `print(require(game.ServerScriptService.MechServer:Clone().Balance)(300))`, 9 s; with a level
-   as the second argument, `(30, "Hard")`, it measures that level against Normal. After a change in Match: `require(... .MatchCheck)()`.
+   as the second argument, `(30, "Hard")`, it measures that level against Normal. After a change in Match: `require(... .MatchCheck)()`, after one in Points, Paints or Save `require(... .ProgressCheck)()`.
 
 6. Sound: wire an `AudioAnalyzer` to `MechListener` on the camera, one to its limiter, and read `PeakLevel`. In a fight the listener reaches 2
    to 3.5 and the limiter gives 0.89. How long the silence at the start of a sound is, and how loud it gets, `AudioPlayer:GetWaveformAsync` says, also in
@@ -244,6 +278,9 @@ With three real clients (2026-12-25), played by scripts through real keys and th
 stays and the loser waits and watches, leaving in the fight and in the countdown, 40 s without a key, a lost connection, nonsense sent to `MechChoose`.
 One client with 200 ms of ping: a shield raised 0.06 to 0.12 s before the punch stopped it 5 of 5 times, one raised 0.09 s after it 0 of 3 times. With jitter and
 0.5% loss on top, two small jerks back in 871 frames, none on the screen of the other player.
+Progress (2026-12-25), two real clients: points for a won and a lost round, a match, the first win of the day, an enemy who does nothing and one who leaves in the
+middle; a paint tried on, bought with three quick presses (paid once), worn in the fight; nonsense sent to `MechPaint`; a fight before the save is loaded;
+leaving and coming back on the same server. All of it with the save in memory only: the real data stores were not tried.
 Not tried: touch and gamepad in a fight and on the choice screen (no phone tests, the owner's wish), more than three players, two people who really play against
 each other, a published game. "Allow Mesh / Image APIs"
 is on in "Robot Fight"; a place where it is off builds no robot.

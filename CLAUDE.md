@@ -50,6 +50,8 @@ here (not only in the local memory) and commit.
   "Volt Reaper" (white and violet, thin and fast, blades), "Iron Colossus" (army green and brass, huge, hammer).
 - The player can choose how hard the computer is (owner, 2026-12-25): Easy, Normal, Hard, Extreme.
 - While the power (R) loads, the letters on its button shake and the seconds count down (owner, 2026-12-25).
+- Progress (phase 9, the owner agreed to the idea on 2026-12-25): wins and points are saved, points unlock colours, a board shows the best players.
+  Points never make a robot stronger. The gold paint can only be won, not bought.
 - The look, confirmed by the owner (2026-12-24): dark blue and orange armour, ice blue lights, the right arm opens into a
   giant drill or cannon.
 - Frost Breaker's own marks, kept until the owner says otherwise: a snowflake reactor in the chest, a drill for a hand, a snow plough blade on the left shoulder,
@@ -64,7 +66,8 @@ here (not only in the local memory) and commit.
   6. four robots to choose from, with their own colours, looks, powers and punches (level: high).
   7. the arena: walls, covers that break, audience, lights, screens and their sounds (level: high).
   8. player against player: matches, a line, watching, levels of the computer, fair hits on slow connections (level: xhigh).
-  All eight are done (2026-12-25); the owner still has to listen to the sounds and fight in them.
+  9. progress: saved points and wins, paints to unlock, a leaderboard (level: high).
+  All nine are done (2026-12-25); the owner still has to listen to the sounds and fight in them.
 
 ## Tools and safety
 

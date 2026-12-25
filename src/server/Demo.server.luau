@@ -15,12 +15,14 @@ local Cockpit = require(script.Parent.Cockpit)
 local Fighter = require(script.Parent.Fighter)
 local Ground = require(script.Parent.Ground)
 local Match = require(script.Parent.Match)
+local Progress = require(script.Parent.Progress)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Commands = require(Shared.Demo.Commands)
 local Field = require(Shared.Mech.Field)
 local Fight = require(Shared.Mech.Fight)
 local Levels = require(Shared.Mech.Levels)
 local Mech = require(Shared.Mech)
+local Paints = require(Shared.Mech.Paints)
 local Robots = require(Shared.Mech.Robots)
 local Templates = require(Shared.Mech.Templates)
 
@@ -46,6 +48,8 @@ local COUNT = 3
 local START_PAUSE, ROUND_PAUSE = 2.2, Fight.RISE + 1.6
 -- The words about a won match stay this much longer than those about a round.
 local MATCH_PAUSE = 1.5
+-- Whoever leaves later than this has given up the match: the other player gets it.
+local GIVES_UP = 15
 
 local remote = Instance.new("RemoteEvent")
 remote.Name = "MechCommand"
@@ -63,6 +67,12 @@ chooseRemote.Parent = ReplicatedStorage
 local noteRemote = Instance.new("RemoteEvent")
 noteRemote.Name = "MechNote"
 noteRemote.Parent = ReplicatedStorage
+
+function Progress.note(player: Player, message: string)
+	noteRemote:FireClient(player, message)
+end
+-- Before anything that waits: a player may be here already.
+Progress.start()
 
 local spawnPlace = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
 if spawnPlace then
@@ -112,6 +122,8 @@ local places: { [number]: Place } = {}
 local match: Match.Match
 -- Until then both stand still.
 local startAt = 0
+-- When this round began, or will begin.
+local begun = 0
 -- When the round is over: the time the next one begins, and whether the match was decided.
 local againAt: number?
 local decided = false
@@ -163,6 +175,27 @@ local function announce()
 	end
 end
 
+-- Every player in the arena gets what this round was worth.
+local function reward(winner: number)
+	local mode = match:mode()
+	for side in places do
+		local corner, other = match.corners[side], match.corners[-side]
+		local foe = places[-side].fighter
+		local won = side == winner
+		if corner.who then
+			Progress.fought(corner.who, corner.robot, {
+				level = if mode == "solo" then level().id else nil,
+				won = won,
+				match = won and decided,
+				share = if won then 1 else 1 - foe.health / foe.robot.health,
+			}, other.who)
+		end
+	end
+	if decided then
+		Progress.met(match.corners[-1].who, match.corners[1].who)
+	end
+end
+
 local function knockedOut(side: number)
 	if againAt then
 		return
@@ -173,6 +206,7 @@ local function knockedOut(side: number)
 		place.fighter.counts = false
 	end
 	decided = match:won(-side)
+	reward(-side)
 	local best = match.corners[-side]
 	winner.wins = best.wins
 	againAt = Clock.now() + Fight.DOWN + (if decided then MATCH_PAUSE else 0)
@@ -187,12 +221,34 @@ local function knockedOut(side: number)
 	publish("MechFight", "over")
 end
 
+-- The player's own, or for the computer any that can be bought, so that one sees what there is. On the hardest level it is
+-- golden. Two equal robots never look the same against the computer.
+local function paintOf(side: number): string
+	local corner, other = match.corners[side], match.corners[-side]
+	if corner.who then
+		return Progress.paint(corner.who, corner.robot)
+	elseif match:mode() == "off" then
+		return Paints.USUAL
+	elseif match:mode() == "solo" and level().id == "Extreme" then
+		return "Gold"
+	end
+	local taken = if other.who and other.robot == corner.robot then Progress.paint(other.who, other.robot) else nil
+	local free = {}
+	for _, paint in Paints.lists[corner.robot] do
+		if not paint.wins and paint.id ~= taken then
+			table.insert(free, paint.id)
+		end
+	end
+	return free[math.random(#free)]
+end
+
 local function build(side: number, id: string): Fighter.Fighter
 	local template = robotsFolder:WaitForChild(id, 120) :: Model
 	local model = template:Clone()
 	local home = places[side].home
 	model:PivotTo(home * template:GetPivot())
 	model:SetAttribute("Side", side)
+	Mech.paint(model, paintOf(side))
 	local fighter = Fighter.new(model, Robots.byId[id], home, ring)
 	function fighter.onDown()
 		knockedOut(side)
@@ -209,6 +265,7 @@ local function stage(title: string)
 	againAt, decided = nil, false
 	ring:reset()
 	startAt = if people then Clock.now() + COUNT else 0
+	begun = if people then startAt else Clock.now()
 	for side, place in places do
 		local corner = match.corners[side]
 		-- Gets out where the old one stands.
@@ -241,7 +298,7 @@ local function stage(title: string)
 		fighter.model.Parent = workspace
 	end
 	publish("MechTitle", title)
-	publish("MechStart", if people then startAt else Clock.now())
+	publish("MechStart", begun)
 	publish("MechFight", if not on then "off" elseif people then "ready" else "on")
 	announce()
 end
@@ -304,6 +361,17 @@ end
 -- Out of the fight or out of the line, for any reason.
 local function drop(player: Player)
 	local name, against = player.DisplayName, match:mode() == "versus"
+	local side = match:sideOf(player)
+	local stays = if side and against then match.corners[-side] else nil
+	local after = ""
+	if side and stays and not decided then
+		local rounds = match.corners[side].wins + stays.wins
+		if rounds > 0 or (startAt == 0 and Clock.now() - begun > GIVES_UP) then
+			after = ` - {stays.who.DisplayName} wins the match`
+			Progress.fought(stays.who, stays.robot, { match = true, share = 0 }, player)
+			Progress.met(stays.who, player)
+		end
+	end
 	local result = match:leave(player)
 	if result == "line" then
 		announce()
@@ -313,7 +381,7 @@ local function drop(player: Player)
 		if against then
 			chooseAt[player] = math.max(chooseAt[player] or 0, os.clock() + WALKED_OUT)
 		end
-		go(`{name} left`)
+		go(`{name} left{after}`)
 	end
 end
 
@@ -533,6 +601,7 @@ function chooseRemote.OnServerInvoke(player: Player, mine: unknown, against: unk
 		return false, if left > CHOOSE_AGAIN then `You just walked out. Wait {math.ceil(left)} s` else "One moment"
 	end
 	levels[player] = Levels.byId[how]
+	Progress.chose(player, mine, how)
 	return true, ask(player, mine, foe)
 end
 
