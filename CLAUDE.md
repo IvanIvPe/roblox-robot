@@ -75,6 +75,9 @@ here (not only in the local memory) and commit.
 - A match between players is won with 3 rounds (owner, 2026-12-25).
 - Next, asked for by the owner on 2026-12-25, in this order: 12. players choose whom they fight, and can choose to fight only the computer, with no
   other player coming in. 13. game modes. 14. new maps, with a choice of the map and "random": last, the owner said so. Not started.
+- Rules for phase 12 (owner, 2026-12-25): the player chooses between the computer and a real player. Who fights the computer stays with the computer:
+  nobody ever comes into that fight. Against a real player there are two ways: challenge somebody on this server to a duel, or go into a lobby
+  on this server together; the fight begins when they click FIGHT.
 - Asked for by the owner on 2026-12-25, during phase 10: better sounds without the needless ones, better effects (sparks and all others), then pictures, a
   video, a description and everything else that publishing needs. Publishing and uploading themselves need the owner's yes.
 
