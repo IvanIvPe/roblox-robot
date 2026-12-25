@@ -114,11 +114,11 @@ hangar use clones, so choosing a robot takes no time.
 - Attributes for the look: `Health`, `Energy`, `Wins`, `Guard`, `Down`, `Cheer`, `Robot`, `PowerAt`, `Duel`; `Drivable` marks the one that has the prompt.
 - Thrown against the wall or a cover faster than `SLAM`, a mech loses a little health and is pushed back.
 - Below 35% health it smokes. Knocked out: on its knees, all lights off, the winner lifts its drill.
-- The brain plans `shoot`, `rush`, `back` or `hide`: when it is hurt or out of shield energy it goes behind a cover near it. When its enemy
+- The brain plans `shoot`, `rush`, `back` or `hide`: after a shot, when it is hurt or out of shield energy it goes behind a cover near it, about once a round. When its enemy
   hides, it goes around, or shoots the cover to pieces. It chooses its aiming mistake once for each shot. When that changed with every thought, the barrel
   never settled and it hardly ever fired.
-- Duels last 28 to 50 s a round, and every round is another pair.
-- Balance (2026-12-25, in the arena, 300 fights a pair): Frost wins 47%, Magma 54%, Volt 47%, Colossus 52%; no pair is worse than 38 to 62. Goal after a
+- Duels last 32 to 55 s a round, and every round is another pair.
+- Balance (2026-12-25, in the arena, 300 fights a pair): Frost wins 50%, Magma 51%, Volt 49%, Colossus 50%; no pair is worse than 43 to 57. Goal after a
   change: every robot 45 to 55%, every pair 35 to 65. With 300 fights a result can be 3% off. It measures the computer, not players.
 
 ## The arena
@@ -208,8 +208,8 @@ Turning the view was tried through the input action of the camera, not with a re
 With the four robots (2026-12-25): every punch, shot and power seen in Play, the choice screen by keys, dragging and X, dying while it is
 open, nonsense sent to `MechChoose`, a new pair after each knockout; no frame over 25 ms in 30 s of a duel. The slow connection was not tried again.
 In the arena (2026-12-25): a driven fight with the back to the wall, a dash into a cover, a cover losing plates, breaking and coming back, a knockout,
-getting out at the wall, nonsense commands, the choice screen in low quality. 60 frames per second in 50 s of a duel with 1 to 2% of the frames at
-22 to 41 ms; they did not fall together with hits or breaking covers, and Studio was in the background. The listener reached 2, the limiter gave 0.89.
-Not seen in Play: a mech thrown against the wall (only `Check` throws them), and a computer that hides.
+getting out at the wall, nonsense commands, the choice screen in low quality. A mech thrown against the wall by
+the hammer lost 3 more health; in duels one waited 6.7 s behind a cover. 60 frames per second in 140 s of duels, 0.8% of the frames over
+22 ms, not together with hits or breaking covers. The listener reached 2, the limiter gave 0.89.
 Not tried: touch and gamepad in a fight and on the choice screen (no phone tests, the owner's wish), several players, a published game. "Allow Mesh / Image APIs"
 is on in "Robot Fight"; a place where it is off builds no robot.

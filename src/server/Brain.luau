@@ -30,9 +30,10 @@ local PUNCH_ROOM = 4
 local POWER_CHANCE = 0.16
 
 -- How often it hides behind a cover: after a shot, when it is nearly down, and when its shield is empty. It goes only to one
--- that is this near, and waits there this long at most.
-local HIDES, HIDES_HURT, HIDES_EMPTY = 0.25, 0.6, 0.5
-local HIDE_NEAR, HIDE_WAIT = 62, 2.4
+-- that is this near, waits there this long at most, and not when the enemy is nearer than HIDE_CLEAR. With these numbers it
+-- gets behind a cover about once a round.
+local HIDES, HIDES_HURT, HIDES_EMPTY = 0.5, 0.85, 0.7
+local HIDE_NEAR, HIDE_WAIT, HIDE_CLEAR = 70, 2.4, 32
 -- How often it shoots at the cover that the enemy stands behind, instead of looking for another place.
 local BREAKS = 0.45
 -- How far ahead it looks for what stands in its way.
@@ -121,7 +122,7 @@ local function refuge(self: Brain): Field.Cover?
 		local far = ((place - me.pilot.position) * FLAT).Magnitude
 		local inside = ((place - field.center) * FLAT).Magnitude < field.radius
 		-- Not one that the enemy is at already.
-		local free = ((place - foe.pilot.position) * FLAT).Magnitude > NEAR
+		local free = ((place - foe.pilot.position) * FLAT).Magnitude > HIDE_CLEAR
 		if cover.standing and inside and free and far < nearest then
 			best, nearest = cover, far
 		end
@@ -138,7 +139,7 @@ local function choose(self: Brain, distance: number, now: number)
 	if me.energy < Fight.ENERGY * 0.3 then
 		hides = math.max(hides, HIDES_EMPTY)
 	end
-	if self.plan ~= "hide" and distance > NEAR and math.random() < hides then
+	if self.plan ~= "hide" and distance > HIDE_CLEAR and math.random() < hides then
 		local cover = refuge(self)
 		if cover then
 			self.plan, self.left, self.planUntil = "hide", 1, now + 10
@@ -352,7 +353,7 @@ local function think(self: Brain, now: number)
 		me:setCannon(false)
 		me.aim = foe.pilot.position
 		local cover = self.cover
-		if not cover or not cover.standing or distance < NEAR then
+		if not cover or not cover.standing or distance < HIDE_CLEAR then
 			self.planUntil = 0
 			return
 		end
