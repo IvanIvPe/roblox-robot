@@ -134,13 +134,13 @@ end
 
 -- The power of the robot is not ready before this time.
 local powerAt = 0
-local wasWatching = false
+local wasWatching, wasInside = false, false
 
 local function refresh()
 	local mine = model ~= nil and model:GetAttribute("Driver") == Players.LocalPlayer.UserId
 	local mode = ReplicatedStorage:GetAttribute("MechMode") :: string?
 	local place = Commands.placeOf(mode, mine, Players.LocalPlayer:GetAttribute("MechPlace") ~= nil)
-	wasWatching = Helm.watching
+	wasWatching, wasInside = Helm.watching, Helm.cockpit
 	-- Against a player everything works from the first second.
 	local step = Players.LocalPlayer:GetAttribute("MechLesson") :: string?
 	local hides = if ReplicatedStorage:GetAttribute("MechFight") == "lesson" then step else nil
@@ -148,6 +148,7 @@ local function refresh()
 	for _, command in Commands.list do
 		local on = if command.name == "Watch"
 			then Helm.watching
+			elseif command.name == "View" then Helm.cockpit
 			else model ~= nil and model:GetAttribute(command.state or command.name) == true
 		local text = if on and command.on then command.on else command.text
 		-- Punch and power have the names of this robot.
@@ -170,7 +171,10 @@ local function refresh()
 		end
 		local usable = command.places[place] == true
 			and (not command.needs or Players.LocalPlayer:GetAttribute(command.needs) ~= nil)
-			and (not hides or Lessons.shows(hides, command.name) and command.name ~= "Choose")
+			and (
+				not hides
+				or Lessons.shows(hides, command.name) and command.name ~= "Choose" and command.name ~= "View"
+			)
 		buttons[command.name].Visible = usable
 		actions[command.name].Enabled = usable
 		count += if usable then 1 else 0
@@ -210,7 +214,7 @@ end
 -- Counts down on the button of the power, with letters that shake.
 local function countDown()
 	local button = buttons.Power
-	if Helm.choosing == gui.Enabled or Helm.watching ~= wasWatching then
+	if Helm.choosing == gui.Enabled or Helm.watching ~= wasWatching or Helm.cockpit ~= wasInside then
 		refresh()
 	end
 	glow()

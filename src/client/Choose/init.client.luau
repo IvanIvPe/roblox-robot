@@ -31,6 +31,7 @@ local Sounds = require(Mech:WaitForChild("Sounds"))
 local mech = require(Mech) :: any
 local TAG, FOLDER = mech.TAG, mech.FOLDER
 
+local USUAL_VIEW = 70
 local player = Players.LocalPlayer
 
 -- Far above everything else in the place.
@@ -571,7 +572,8 @@ local function open()
 	local camera = workspace.CurrentCamera
 	before = {
 		frame = camera.CFrame,
-		fov = camera.FieldOfView,
+		-- Not the wide one of the cockpit: the driver may be on foot when this screen closes.
+		fov = if Helm.cockpit and Helm.model then USUAL_VIEW else camera.FieldOfView,
 		prompts = ProximityPromptService.Enabled,
 		touch = GuiService.TouchControlsEnabled,
 		players = StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList),

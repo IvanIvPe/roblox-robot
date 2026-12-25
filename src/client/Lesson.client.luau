@@ -36,9 +36,11 @@ gui.IgnoreGuiInset = true
 gui.DisplayOrder = 5
 gui.Enabled = false
 
+-- How far down the plate is; in the cockpit it must not lie on the desk.
+local HIGH, OVER_DESK = 0.78, 0.66
 local plate = Draw.frame(gui, 0, 0, 0, HEIGHT, Draw.INK)
 plate.AnchorPoint = Vector2.new(0.5, 0.5)
-plate.Position = UDim2.fromScale(0.5, 0.78)
+plate.Position = UDim2.fromScale(0.5, HIGH)
 plate.AutomaticSize = Enum.AutomaticSize.X
 plate.BackgroundTransparency = 0.15
 Draw.corner(plate, 14)
@@ -103,7 +105,8 @@ local function wantsColor(): boolean
 	end
 	local mode = ReplicatedStorage:GetAttribute("MechMode") :: string?
 	local place = Commands.placeOf(mode, Helm.model ~= nil, player:GetAttribute("MechPlace") ~= nil)
-	return Commands.byName.Choose.places[place] == true and not Helm.watching
+	-- In the cockpit it would lie on the desk; the button says it too.
+	return Commands.byName.Choose.places[place] == true and not Helm.watching and not Helm.cockpit
 end
 
 local function write(key: string?, text: string)
@@ -205,6 +208,7 @@ RunService.PreRender:Connect(function()
 	praised = praises
 	gui.Enabled = (shown ~= nil or praises) and not Helm.choosing
 	if gui.Enabled then
+		plate.Position = UDim2.fromScale(0.5, if Helm.cockpit and Helm.model then OVER_DESK else HIGH)
 		local bottom = plate.Position.Y.Scale * gui.AbsoluteSize.Y + HEIGHT / 2 + 12
 		dots.Position = UDim2.new(0.5, 0, 0, bottom)
 		point()

@@ -20,6 +20,7 @@ local Match = require(script.Parent.Match)
 local Progress = require(script.Parent.Progress)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Commands = require(Shared.Demo.Commands)
+local Cabins = require(Shared.Mech.Cabins)
 local Field = require(Shared.Mech.Field)
 local Fight = require(Shared.Mech.Fight)
 local Lessons = require(Shared.Mech.Lessons)
@@ -93,6 +94,9 @@ local entrance = Ground.stand(if spawnPlace then spawnPlace.CFrame else CFrame.n
 
 local templates = Templates.build()
 templates.Parent = ReplicatedStorage
+task.spawn(function()
+	Cabins.build().Parent = ReplicatedStorage
+end)
 
 local arena = Arena.new(CFrame.fromMatrix(entrance * MIDDLE, entrance:VectorToWorldSpace(-TO_HERO.Unit), Vector3.yAxis))
 local ring = arena.ring

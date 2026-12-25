@@ -69,8 +69,10 @@ here (not only in the local memory) and commit.
   8. player against player: matches, a line, watching, levels of the computer, fair hits on slow connections (level: xhigh).
   9. progress: saved points and wins, paints to unlock, a leaderboard (level: high).
   10. getting ready for real players: a training in the first fight, no test buttons any more, a check of the real saving (level: high).
-  All ten are done (2026-12-25), except that the real data store was not tried: the owner has to switch on Studio API access.
-- Next, asked for by the owner on 2026-12-25: 11. first person view from inside the robot's cockpit. Not started.
+  11. first person view from inside the robot's cockpit, switched with V (level: high). The arms of the mech must look as if they are outside the
+  glass, never coming out of the cabin (owner, 2026-12-25).
+  All eleven are done (2026-12-25). The real data stores were tried too: the owner has switched on Studio API access.
+- Next, asked for by the owner on 2026-12-25: 12. new maps, with a choice of the map and "random". 13. game modes. Not started.
 - Asked for by the owner on 2026-12-25, during phase 10: better sounds without the needless ones, better effects (sparks and all others), then pictures, a
   video, a description and everything else that publishing needs. Publishing and uploading themselves need the owner's yes.
 

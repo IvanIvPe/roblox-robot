@@ -23,6 +23,9 @@ local Helm = {
 	-- Fire it to watch the fight through the camera of the arena, and to stop that.
 	watch = Instance.new("BindableEvent"),
 	watching = false,
+	-- Fire it to change between the camera behind the mech and the one inside its head; `cockpit` is true inside.
+	view = Instance.new("BindableEvent"),
+	cockpit = false,
 }
 
 -- The countdown runs: whatever the driver holds counts for nothing yet.

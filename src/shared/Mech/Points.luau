@@ -24,6 +24,8 @@ export type Save = {
 	Level: string,
 	-- Has done or skipped the training.
 	Taught: boolean,
+	-- Drives with the view from inside the head.
+	Cockpit: boolean,
 }
 export type Fight = {
 	-- Of the computer; nil against a player.

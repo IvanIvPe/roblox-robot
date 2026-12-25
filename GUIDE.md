@@ -47,6 +47,7 @@ Read this before searching the code.
 | `src/server/Match.luau` | **Who fights whom**: the two corners, the line, who stays after a match. Pure rules, no instances and no time |
 | `src/server/MatchCheck.luau` | Plays the rules of `Match` with names; the last line must be `PASS: all 45` |
 | `src/server/Progress.luau` | **Loads, changes and saves what players have reached.** The only one that touches a save; `MechPaint` buys and wears |
+| `src/shared/Mech/Cabins.luau` | The cabins for the view from inside the head: a window and colours for each robot, the desk, a stick, a crack. Made once on the server |
 | `src/server/Save.luau` | The shape of a save, and its repair when it is loaded |
 | `src/server/Ranking.luau` | The leaderboard: an ordered data store, the ten best in the attribute `MechTop` |
 | `src/server/ProgressCheck.luau` | Plays the rules of `Points`, `Paints` and `Save`; the last line must be `PASS: all 72` |
@@ -65,7 +66,7 @@ Read this before searching the code.
 | `src/server/Cockpit.luau` | Getting in and out, one for each corner: the prompt, the driver, the hidden character |
 | `src/client/Choose/` | The screen where the player chooses: `init` (keys, camera, asks the server), `Stage` (the hangar, 3000 studs up, only on this client), `Panel` (the words and buttons), `Colors` (points and paints), `Draw` (what both are drawn with) |
 | `src/client/Mine.luau` | The own save as the server said it last, for everything on the screen that needs it |
-| `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Buttons` (buttons, keys, gamepad), `Keys` (what the keys are called), `Lesson` (the training on the screen, and the way to the first paint), `Drive` (camera, crosshair and the wishes of the driver), `Watch` (the camera of a player who watches), `Letters` (text whose letters shake) |
+| `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Buttons` (buttons, keys, gamepad), `Keys` (what the keys are called), `Lesson` (the training on the screen, and the way to the first paint), `Drive` (camera, crosshair and the wishes of the driver), `Watch` (the camera of a player who watches), `Letters` (text whose letters shake), `Cabin` (the view from inside: puts the cabin in front of the camera; `Displays` the three screens, `Clear` hides own pieces in front of the crosshair) |
 | `src/client/Arena/` | The arena comes alive: `Story` (tells the others what happens in the fight), `Covers` (plates fly off), `Crowd` (audience and lights), `Screens`, `Board` (what the leaderboards show), `Noise` (the audience and the horn), `View` (the camera of a player on foot stays inside) |
 | `publish/` | For the page of the game: icon, thumbnails, and `OBJAVA.md` with name, description, the owner's steps. The film is `captures/promo-video.mp4` (not in git) |
 
@@ -196,8 +197,8 @@ hangar use clones, so choosing a robot takes no time.
 - Never change the `id` of a paint or a robot: they are saved. Unknown ones stay in the save.
 - `MechProgress` (server to one client) sends the save and the gain of a fight. `MechPaint(robot, paint, buy)` is a wish, the server checks everything.
 - On the choice screen everybody may try every paint on: F next paint, R unlocks. The own ones are worn at once.
-- "Studio Access to API Services" is off in "Robot Fight", so in Studio everything works but is gone when the test ends. The real stores were never
-  tried. When it is on, `StoreCheck` tries them in a running test, and then: play, stop, play again, the points must be there. When the owner registers `MechScore` in Creator Hub (Leaderboard), Roblox shows it in its own player list too.
+- "Studio Access to API Services" is on in "Robot Fight" since 2026-12-25, so tests keep their points in stores of their own (`_StudioTest`). `StoreCheck`
+  tries the store in a running test. An ordered data store refuses `SetAsync` with a list of user ids: the leaderboard was never written until that was found. When the owner registers `MechScore` in Creator Hub (Leaderboard), Roblox shows it in its own player list too.
 
 ## The arena
 
@@ -253,6 +254,12 @@ hangar use clones, so choosing a robot takes no time.
 - E at the feet gets in, E gets out. Inside: WASD walks, the mouse looks and aims, click or F punches, or fires when the cannon is
   out, right mouse button or Q holds the shield, R uses the power, C opens the cannon. With the cannon or the shield the body follows the aim. The crosshair
   turns red on the enemy and shows an orange ring when it can fire.
+- V changes between the camera behind the mech and the one inside its head (`Helm.cockpit`). The view is saved (`Cockpit` in the save, sent over
+  `MechView`). `Drive` puts the camera at the neck, takes over only a third of the nodding, goes only down in a knockout and keeps 14 studs
+  from the middle of the enemy, or it would end up inside it. Aiming is the same in both.
+- The cabin is drawn for a field of view of 78 and 16:9 and made wider or narrower for other screens. On the client it is five times smaller and
+  closer (`SMALL`), so that the arms of the mech are always behind the glass. It has no shake of its own; it lags behind a turning camera by 2 degrees at most.
+  Lights turn red at a hit and below 35% health, cracks come at 70, 45 and 22%, everything goes dark in a knockout.
 - The numbers are at the top of `Pilot.luau` (speeds, turning) and `Drive.client.luau` (camera height, distance, side).
 - The driver sends only wishes, 20 times a second, over the `MechHelm` UnreliableRemoteEvent: their time, a flat direction up to
   1 long, the point under the crosshair, whether the shield is held. The server moves the mech, so more messages never make it faster. Nothing heard for 1 s: it stops.
@@ -305,9 +312,12 @@ One client with 200 ms of ping: a shield raised 0.06 to 0.12 s before the punch 
 0.5% loss on top, two small jerks back in 871 frames, none on the screen of the other player.
 Progress (2026-12-25), two real clients: points for a won and a lost round, a match, the first win of the day, an enemy who does nothing and one who leaves in the
 middle; a paint tried on, bought with three quick presses (paid once), worn in the fight; nonsense sent to `MechPaint`; a fight before the save is loaded;
-leaving and coming back on the same server. All of it with the save in memory only: the real data stores were not tried.
+leaving and coming back on the same server. All of it with the save in memory only: the real data stores were not tried then.
 New players (2026-12-25), one and two real clients: the whole training by what the screen says, the first win, the first paint with G and R, skipping, doing
 nothing in it, a second new player who waits, comes in after 75 s and after the first knockout, leaving in the middle. Without models all 16 pairs of robots.
-Not tried: touch and gamepad in a fight and on the choice screen (no phone tests, the owner's wish), more than three players, two people who really play against
+The cockpit (2026-12-25), one and two real clients: all four robots inside with punch, cannon and power, Frost and Volt knocked out, a match that begins while
+one is inside, V back and forth, getting out, the choice screen opened from inside, the view remembered in the next test; 60 frames per second, no frame over 27 ms.
+The real stores: `StoreCheck` passes, a score arrives in the ordered store.
+Not tried: a round against a player played to the end from inside, touch and gamepad in a fight and on the choice screen (no phone tests, the owner's wish), more than three players, two people who really play against
 each other, a published game. "Allow Mesh / Image APIs"
 is on in "Robot Fight"; a place where it is off builds no robot.

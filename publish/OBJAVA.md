@@ -34,6 +34,7 @@ Left click – punch or shoot
 Right click – shield
 C – open and close the cannon
 R – power
+V – cockpit view
 G – choose another robot
 ```
 
@@ -49,8 +50,8 @@ Sve je snimljeno u samoj igri, samo bez dugmadi na ekranu.
 
 ## Pre objave
 
-1. [ ] U Studiju: Experience Settings > Security > **Enable Studio Access to API Services**. Bez toga nije provereno da li se poeni zaista čuvaju.
-2. [ ] Posle toga provera čuvanja: igraj, izađi, uđi ponovo, poeni moraju da budu tu.
+1. [x] U Studiju: Experience Settings > Security > **Enable Studio Access to API Services** (uključeno 25.12.2026).
+2. [x] Provera pravog čuvanja: prošla, i tabela najboljih se upisuje (25.12.2026).
 3. [ ] Obriši ostatke Snow Dig igre iz ovog mesta: `ServerScriptService.Server`, `ServerStorage.UnitTest`, `StarterPlayerScripts.Client`. Samo smetaju i prave upozorenja.
 4. [ ] Najviše igrača: sada je **60**, a arena je jedna i bore se dvoje. Predlog je **8**, da niko ne čeka dugo u redu.
 5. [ ] Ctrl+S u Studiju, pa File > Publish to Roblox.

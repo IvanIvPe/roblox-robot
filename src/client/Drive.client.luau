@@ -1,5 +1,6 @@
 --!strict
--- Driving on this client: camera behind the mech, crosshair, and the wishes of the driver sent to the server.
+-- Driving on this client: camera behind the mech or inside its head (`Helm.cockpit`, see Cabin), crosshair, and the wishes
+-- of the driver sent to the server.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -9,11 +10,14 @@ local UserInputService = game:GetService("UserInputService")
 
 local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
 local Fight = require(Mech:WaitForChild("Fight"))
+local Cabins = require(Mech:WaitForChild("Cabins"))
 local Helm = require(Mech:WaitForChild("Helm"))
 local Puppet = require(Mech:WaitForChild("Puppet"))
 local Robots = require(Mech:WaitForChild("Robots"))
 local TAG = (require(Mech) :: any).TAG
+local Mine = require(script.Parent:WaitForChild("Mine"))
 local remote = ReplicatedStorage:WaitForChild("MechHelm") :: UnreliableRemoteEvent
+local viewRemote = ReplicatedStorage:WaitForChild("MechView") :: RemoteEvent
 
 local player = Players.LocalPlayer
 local ICE, ORANGE = Color3.fromRGB(150, 230, 255), Color3.fromRGB(255, 150, 60)
@@ -28,6 +32,13 @@ local ZOOM, NEAREST_ZOOM, FARTHEST_ZOOM = 46, 30, 75
 local WALK_ZOOM = 14
 -- Degrees up: behind the mech, and in front of it after getting out.
 local DRIVE_LOOK, OUT_LOOK = -14, 12
+-- Inside the head: the eyes are this far over the neck and in front of it (before the size of the robot).
+local EYES_UP, EYES_FRONT, INSIDE_ZOOM, INSIDE_LOOK = 2.1, 4, 0.5, -3
+-- How much of the nodding of the head the camera takes over, or the picture would shake with every step, and how quickly it
+-- gets used to a new place of the head. When the mech falls the camera falls with it.
+local NODS, SETTLES, FALLS = 0.3, 2.5, 9
+-- The eyes stay this far from the middle of another mech (times its size), or they would end up inside its body.
+local APART = 14
 
 local focus = Instance.new("Part")
 focus.Name = "HelmFocus"
@@ -62,6 +73,7 @@ local center = dot(6, true)
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local camera = workspace.CurrentCamera
+local OUTSIDE_VIEW = camera.FieldOfView
 -- Read once: right after getting out the zoom is still held.
 local walkZoom = { player.CameraMinZoomDistance, player.CameraMaxZoomDistance }
 
@@ -88,12 +100,69 @@ local sentGuard = false
 -- Of the robot it drives.
 local size = 1
 
+-- The neck and where it usually is, seen from the ground under the mech.
+local head: BasePart?, neck: Motor6D? = nil, nil
+local usual: Vector3?
+-- Whether the player has chosen a view here, or the saved one was taken over.
+local chosen = false
+
+local function eyes(dt: number): Vector3
+	local up = Vector3.yAxis * EYES_UP * size
+	if not head or not neck then
+		return Helm.root.Position + Vector3.yAxis * 30 * size + up
+	end
+	local at = Helm.root:PointToObjectSpace((head.CFrame * neck.C1).Position)
+	local falls = Helm.model ~= nil and Helm.model:GetAttribute("Down") == true
+	local old = usual or at
+	if falls then
+		-- Only down: the head tips over, into whoever stands there.
+		at = Vector3.new(old.X, at.Y, old.Z)
+	end
+	local new = old:Lerp(at, 1 - math.exp(-(if falls then FALLS else SETTLES) * dt))
+	usual = new
+	local _, yaw = camera.CFrame:ToOrientation()
+	local front = CFrame.fromOrientation(0, yaw, 0).LookVector * EYES_FRONT * size
+	local eye = Helm.root * new:Lerp(at, NODS) + up + front
+	for model, pilot in Puppet.mechs do
+		if model ~= Helm.model then
+			local away = (eye - pilot.position) * Vector3.new(1, 0, 1)
+			local least = APART * pilot.robot.scale
+			if away.Magnitude < least and away.Magnitude > 0.1 then
+				eye += away.Unit * (least - away.Magnitude)
+			end
+		end
+	end
+	return eye
+end
+
+-- The camera for the view that is chosen now.
+local function change(up: number, turned: CFrame)
+	usual = nil
+	look(turned, up)
+	if Helm.cockpit then
+		zoom(INSIDE_ZOOM, INSIDE_ZOOM)
+		return
+	end
+	camera.FieldOfView = OUTSIDE_VIEW
+	local model = Helm.model
+	zoom(ZOOM, ZOOM)
+	task.delay(0.6, function()
+		if Helm.model == model and not Helm.cockpit then
+			zoom(NEAREST_ZOOM, FARTHEST_ZOOM)
+		end
+	end)
+end
+
 -- Before the camera moves.
-local function steer()
+local function steer(dt: number)
 	local humanoid = humanoidOf()
 	-- Keys, thumbstick or gamepad, already turned the way the camera looks.
 	Helm.move = if humanoid and not Helm.held() then humanoid.MoveDirection * Vector3.new(1, 0, 1) else Vector3.zero
-	focus.CFrame = CFrame.new(Helm.root.Position + (Vector3.yAxis * UP + camera.CFrame.RightVector * RIGHT) * size)
+	focus.CFrame = CFrame.new(
+		if Helm.cockpit
+			then eyes(dt)
+			else Helm.root.Position + (Vector3.yAxis * UP + camera.CFrame.RightVector * RIGHT) * size
+	)
 	if camera.CameraSubject ~= focus then
 		camera.CameraSubject = focus
 	end
@@ -102,6 +171,9 @@ end
 -- After the camera has moved.
 local function aim(dt: number)
 	UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+	if Helm.cockpit and not Helm.choosing then
+		camera.FieldOfView = Cabins.VIEW
+	end
 
 	local params = RaycastParams.new()
 	params.FilterDescendantsInstances = Helm.people()
@@ -141,6 +213,8 @@ local function stop()
 	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	gui.Enabled = false
 	focus.Parent = nil
+	head, neck, usual = nil, nil, nil
+	camera.FieldOfView = OUTSIDE_VIEW
 	local humanoid = humanoidOf()
 	if humanoid then
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
@@ -164,13 +238,9 @@ local function start(model: Model)
 	Helm.root = model:GetAttribute("Root") :: CFrame
 	size = Robots.of(model).scale
 	focus.Parent = workspace
-	look(Helm.root, DRIVE_LOOK)
-	zoom(ZOOM, ZOOM)
-	task.delay(0.6, function()
-		if Helm.model == model then
-			zoom(NEAREST_ZOOM, FARTHEST_ZOOM)
-		end
-	end)
+	head = model:FindFirstChild("Head") :: BasePart?
+	neck = if head then head:FindFirstChild("Joint") :: Motor6D? else nil
+	change(if Helm.cockpit then INSIDE_LOOK else DRIVE_LOOK, Helm.root)
 	local humanoid = humanoidOf()
 	if humanoid then
 		-- The jump key would still make the sound of a jump.
@@ -180,6 +250,26 @@ local function start(model: Model)
 	RunService:BindToRenderStep("MechSteer", Enum.RenderPriority.Input.Value + 1, steer)
 	RunService:BindToRenderStep("MechAim", Enum.RenderPriority.Camera.Value + 5, aim)
 end
+
+Helm.view.Event:Connect(function()
+	if not Helm.model then
+		return
+	end
+	Helm.cockpit = not Helm.cockpit
+	chosen = true
+	viewRemote:FireServer(Helm.cockpit)
+	change(if Helm.cockpit then INSIDE_LOOK else DRIVE_LOOK, camera.CFrame)
+end)
+-- The view of the last time.
+local function remember()
+	local save = Mine.save
+	if save and not chosen and not Helm.model then
+		chosen = true
+		Helm.cockpit = save.Cockpit
+	end
+end
+Mine.changed.Event:Connect(remember)
+remember()
 
 local function follow(model: Instance)
 	local function refresh()

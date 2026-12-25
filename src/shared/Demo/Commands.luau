@@ -59,6 +59,15 @@ Commands.list = {
 		places = INSIDE,
 	},
 	{
+		name = "View",
+		text = "Cockpit view",
+		on = "Outside view",
+		key = Key.V,
+		pad = Key.ButtonR3,
+		places = INSIDE,
+		fires = "view",
+	},
+	{
 		name = "Choose",
 		text = "Choose robot",
 		key = Key.G,

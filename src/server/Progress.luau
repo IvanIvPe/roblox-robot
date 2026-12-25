@@ -5,6 +5,7 @@
 -- a note instead of points. A failed load is never treated like a new player, or it would overwrite the old save.
 --
 -- `MechProgress` (server to one client): the save, and what the last fight gave. `MechPaint(robot, paint, buy)`: a wish.
+-- `MechView(inside)`: which camera the player drives with, for the next time.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -40,6 +41,9 @@ progressRemote.Parent = ReplicatedStorage
 local paintRemote = Instance.new("RemoteFunction")
 paintRemote.Name = "MechPaint"
 paintRemote.Parent = ReplicatedStorage
+local viewRemote = Instance.new("RemoteEvent")
+viewRemote.Name = "MechView"
+viewRemote.Parent = ReplicatedStorage
 
 -- Writes a line on the screen of one player.
 Progress.note = nil :: ((player: Player, message: string) -> ())?
@@ -225,6 +229,13 @@ function paintRemote.OnServerInvoke(player: Player, robot: unknown, paint: unkno
 	publish(player, save)
 	return true
 end
+
+viewRemote.OnServerEvent:Connect(function(player: Player, inside: unknown)
+	local save = saveOf(player)
+	if save and type(inside) == "boolean" then
+		save.Cockpit = inside
+	end
+end)
 
 function Progress.start()
 	Ranking.start()
