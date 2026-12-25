@@ -1,13 +1,15 @@
 --!strict
--- How high the ground is. Snowmen and characters are not ground.
+-- How high the ground is. Covers and characters are not ground.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 
+local Field = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Mech.Field)
+
 local Ground = {}
 
 function Ground.under(position: Vector3): number
-	local ignore: { Instance } = CollectionService:GetTagged("SnowTarget")
+	local ignore: { Instance } = CollectionService:GetTagged(Field.TAG)
 	for _, player in Players:GetPlayers() do
 		if player.Character then
 			table.insert(ignore, player.Character)

@@ -1,13 +1,13 @@
 --!strict
--- The arena of the test place: two mechs that face each other and snowmen around them. A player chooses a robot and an
--- enemy and drives, or lets two robots fight by themselves. Players only send wishes; what they do is decided here and in
--- Fighter.
+-- The fights in the arena of the test place: two mechs that face each other. A player chooses a robot and an enemy and drives,
+-- or lets two robots fight by themselves. Players only send wishes; what they do is decided here and in Fighter.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Arena = require(script.Parent.Arena)
 local Brain = require(script.Parent.Brain)
 local Clock = require(script.Parent.Clock)
 local Cockpit = require(script.Parent.Cockpit)
@@ -15,33 +15,23 @@ local Fighter = require(script.Parent.Fighter)
 local Ground = require(script.Parent.Ground)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Commands = require(Shared.Demo.Commands)
+local Field = require(Shared.Mech.Field)
 local Fight = require(Shared.Mech.Fight)
 local Mech = require(Shared.Mech)
 local Robots = require(Shared.Mech.Robots)
-local Shot = require(Shared.Mech.Shot)
 local Templates = require(Shared.Mech.Templates)
 
 local FLAT = Vector3.new(1, 0, 1)
--- Seen from the spawn: the two mechs, looking at each other, and the snowmen.
-local HERO, ENEMY = Vector3.new(-34, 0, -62), Vector3.new(88, 0, -98)
-local SNOWMEN = {
-	Vector3.new(-96, 0, -30),
-	Vector3.new(-100, 0, -118),
-	Vector3.new(-36, 0, -160),
-	Vector3.new(38, 0, -172),
-	Vector3.new(140, 0, -160),
-	Vector3.new(146, 0, -48),
-	Vector3.new(62, 0, -14),
-}
-local CRUSHED = 6
-local BACK_AFTER = 7
--- It stops this far from the player who calls it, and never walks further than this from home.
-local KEEP_AWAY, CALLED_FIELD = 26, 180
+-- Seen from the spawn: the middle of the arena, and which way the first mech stands from there.
+local MIDDLE, TO_HERO = Vector3.new(27, 0, -80), Vector3.new(-122, 0, 36)
+-- It stops this far from the player who calls it.
+local KEEP_AWAY = 26
 local COOLDOWN = 0.2
+-- Room around a player who gets out.
+local PERSON = 4
 -- A player may choose again after this time: every choice builds two mechs.
 local CHOOSE_AGAIN = 2
--- A mech with a driver can't leave this circle. When nothing is heard for SILENCE seconds, it stops.
-local FIELD = 200
+-- When nothing is heard from the driver for SILENCE seconds, the mech stops.
 local SILENCE = 1
 -- Seconds before the computer attacks: at the start, and after both got up again.
 local START_PAUSE, ROUND_PAUSE = 2.2, Fight.RISE + 1.6
@@ -60,51 +50,38 @@ chooseRemote.Name = "MechChoose"
 chooseRemote.Parent = ReplicatedStorage
 
 local spawnPlace = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
+if spawnPlace then
+	-- It would stick out of the floor of the arena.
+	for _, thing in { spawnPlace, table.unpack(spawnPlace:GetDescendants()) } :: { any } do
+		if thing:IsA("BasePart") or thing:IsA("Decal") then
+			thing.Transparency = 1
+		end
+	end
+	spawnPlace.CanCollide, spawnPlace.CanQuery = false, false
+end
 local entrance = Ground.stand(if spawnPlace then spawnPlace.CFrame else CFrame.new(0, 0, 60))
 
 local templates = Templates.build()
 templates.Parent = ReplicatedStorage
 
-local corners = { entrance * HERO, entrance * ENEMY }
-local field = { center = (corners[1] + corners[2]) / 2, radius = FIELD }
-local heroHome = Ground.stand(CFrame.lookAt(corners[1], corners[2]))
-local enemyHome = Ground.stand(CFrame.lookAt(corners[2], corners[1]))
+local arena = Arena.new(CFrame.fromMatrix(entrance * MIDDLE, entrance:VectorToWorldSpace(-TO_HERO.Unit), Vector3.yAxis))
+local ring = arena.ring
+local heroHome, enemyHome = arena.homes[1], arena.homes[2]
 
--- One of each robot. They are built one after the other, so the first two are there first.
+-- One of each robot. They are built one after the other: the first two can fight while the rest and the arena are still made.
 local robotsFolder = Instance.new("Folder")
 robotsFolder.Name = Mech.FOLDER
 robotsFolder.Parent = ReplicatedStorage
 task.spawn(function()
-	for _, robot in Robots.list do
+	for i, robot in Robots.list do
 		local model = Mech.build(CFrame.identity, robot.id).model
 		model.Name = robot.id
 		model.Parent = robotsFolder
-	end
-end)
-
-local snowmenFolder = Instance.new("Folder")
-snowmenFolder.Name = "Snowmen"
-snowmenFolder.Parent = workspace
-local snowmen: { Model } = {}
-for i, offset in SNOWMEN do
-	local snowman = (templates :: any).Snowman:Clone() :: Model
-	snowman:PivotTo(Ground.stand(CFrame.lookAt(entrance * offset, field.center)))
-	for _, part in snowman:GetChildren() do
-		if part:IsA("BasePart") and part.Name == "paint" then
-			part.CanCollide, part.CanQuery = true, true
+		if i == 2 then
+			arena:draw()
 		end
 	end
-	CollectionService:AddTag(snowman, "SnowTarget")
-	snowman.Parent = snowmenFolder
-	snowmen[i] = snowman
-end
-
-local function takeAway(snowman: Model)
-	snowman.Parent = nil
-	task.delay(BACK_AFTER, function()
-		snowman.Parent = snowmenFolder
-	end)
-end
+end)
 
 -- The one that a player can drive, and its enemy.
 local hero: Fighter.Fighter
@@ -125,15 +102,7 @@ local function build(id: string, home: CFrame): Fighter.Fighter
 	local template = robotsFolder:WaitForChild(id, 120) :: Model
 	local model = template:Clone()
 	model:PivotTo(home * template:GetPivot())
-	local fighter = Fighter.new(model, Robots.byId[id], home, field)
-
-	function fighter.onShot(center: Vector3)
-		for _, snowman in snowmen do
-			if snowman.Parent and Shot.hits(fighter.robot, center, snowman:GetPivot().Position) then
-				takeAway(snowman)
-			end
-		end
-	end
+	local fighter = Fighter.new(model, Robots.byId[id], home, ring)
 
 	function fighter.onDown()
 		local winner = otherOf(fighter)
@@ -149,12 +118,13 @@ local function build(id: string, home: CFrame): Fighter.Fighter
 	return fighter
 end
 
--- Both mechs new and in their corners.
+-- Both mechs new and in their corners, and all covers up.
 local function place(heroId: string, enemyId: string)
 	-- Built first: that may have to wait for a robot.
 	local newHero, newEnemy = build(heroId, heroHome), build(enemyId, enemyHome)
 	local old = { hero, enemy }
 	againAt = nil
+	ring:reset()
 	hero, enemy = newHero, newEnemy
 	hero.foe, enemy.foe = enemy, hero
 	brains = { [hero] = Brain.new(hero, enemy), [enemy] = Brain.new(enemy, hero) }
@@ -178,6 +148,7 @@ end
 
 local function startAgain()
 	againAt = nil
+	ring:reset()
 	for _, fighter in { hero, enemy } do
 		fighter:revive()
 	end
@@ -265,10 +236,7 @@ function actions.Come(player)
 	end
 	hero:rest()
 	local there = hero.pilot.position + way.Unit * math.max(way.Magnitude - KEEP_AWAY, 0)
-	local offset = (there - heroHome.Position) * FLAT
-	if offset.Magnitude > CALLED_FIELD then
-		there = heroHome.Position + offset.Unit * CALLED_FIELD
-	end
+	there = Field.open(ring.field, there, Fight.thick(hero.robot))
 	hero.goal = CFrame.lookAlong(Vector3.new(there.X, heroHome.Y, there.Z), way.Unit)
 end
 
@@ -279,7 +247,7 @@ function actions.Duel()
 		local first = randomRobot(hero.robot.id)
 		place(first, randomRobot(first))
 	else
-		hero.goal = hero.pilot:rest()
+		hero.goal = hero.pilot:rest(ring.field)
 		hero:rest()
 	end
 	refreshFight()
@@ -291,7 +259,10 @@ end
 
 local heard = 0
 cockpit = Cockpit.new(function()
-	return hero.pilot:rest()
+	return hero.pilot:rest(ring.field),
+		function(spot)
+			return Field.open(ring.field, spot, PERSON, ring.field.wall - PERSON)
+		end
 end, function()
 	-- Takes over as it is, also with the cannon out.
 	duel = false
@@ -302,7 +273,7 @@ end, function()
 	hero:publish()
 end, function()
 	local left = hero
-	left.goal = left.pilot:rest()
+	left.goal = left.pilot:rest(ring.field)
 	left.move, left.wantsGuard, left.firing, left.next = Vector3.zero, false, false, nil
 	left:after(function()
 		left:rest()
@@ -433,12 +404,12 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 	cockpit:move(hero.pilot:root())
 
-	for _, snowman in snowmen do
-		local spot = snowman:GetPivot().Position
-		for _, fighter in { hero, enemy } do
-			if snowman.Parent and ((spot - fighter.pilot.position) * FLAT).Magnitude < CRUSHED then
-				takeAway(snowman)
-			end
+	local bodies = { hero.pilot.position, enemy.pilot.position }
+	for _, player in Players:GetPlayers() do
+		local root = player ~= cockpit.driver and player.Character and player.Character.PrimaryPart
+		if root then
+			table.insert(bodies, root.Position)
 		end
 	end
+	ring:update(bodies)
 end)

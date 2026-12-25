@@ -47,6 +47,11 @@ candidates side by side, **labelled**, in the light of the game.
 - Neon glows in the colour it has; use a darker one than you think. Lights cost more than glowing parts.
 - White things without shadows, everything pale in one place → `PointLight`s near each other **add up**, and pets carry theirs along. In daylight
   keep each at 0.1-0.3 and let Neon do the glowing. To be sure of the cause: switch all lights off in Play and compare two screenshots.
+- A room lit by `SpotLight`s is dark at the start of Play and on weak devices → in low graphics quality Roblox does not draw local lights. Let
+  `Lighting` (sun, `Ambient`) carry the scene and lamps only add. A place with another light than the world: change `Lighting` on the client,
+  and never on the server too, whose values overwrite it.
+- The camera goes into a wall and shows black → the standard camera stops only at parts that collide **and** can be seen. Invisible colliders with a
+  look that doesn't collide stop nothing: pull the camera in yourself, one render step after `RenderPriority.Camera`.
 - Mornings and warm light sell a world. Dark is for a moment, not for the whole game.
 
 ## Own meshes from code, without uploading (December 2026)
@@ -107,5 +112,5 @@ candidates side by side, **labelled**, in the light of the game.
   on the emitters, then `Wire` → `AudioLimiter` (`MaxLevel` -1) → `Wire` → `AudioDeviceOutput`. Measured: never over 0.89.
 - `SoundService.DefaultListenerLocation` can't be read or set by a game script (December 2026), only in Studio. Look for an
   `AudioListener` under the camera and the character, and make one if there is none.
-- Good free sounds: `AssetService:SearchAudio` with `Artist = "Pro Sound Effects"`. Many files start with 0.1-0.2 s of silence: read
+- Good free sounds: `AssetService:SearchAudio` with `Artist = "Pro Sound Effects"`; it hardly lists clips under 11 s, `search_asset` of the Studio MCP does. Many files start with 0.1-0.2 s of silence: read
   `AudioPlayer:GetWaveformAsync` and start at the hit with `TimePosition`.

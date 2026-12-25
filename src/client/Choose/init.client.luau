@@ -16,10 +16,13 @@ local UserInputService = game:GetService("UserInputService")
 local Panel = require(script:WaitForChild("Panel"))
 local Stage = require(script:WaitForChild("Stage"))
 
-local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Light = require(Shared:WaitForChild("Arena"):WaitForChild("Light"))
+local Mech = Shared:WaitForChild("Mech")
 local Helm = require(Mech:WaitForChild("Helm"))
 local Pose = require(Mech:WaitForChild("Pose"))
 local Robots = require(Mech:WaitForChild("Robots"))
+local Sounds = require(Mech:WaitForChild("Sounds"))
 local mech = require(Mech) :: any
 local TAG, FOLDER = mech.TAG, mech.FOLDER
 
@@ -56,6 +59,8 @@ local enemy = 0
 local before: { frame: CFrame, fov: number, prompts: boolean, touch: boolean, players: boolean }?
 
 local panel: Panel.Panel
+
+local tick, picked, go = Sounds.around("Tick"), Sounds.around("Pick"), Sounds.around("Go")
 
 -- A dark curtain over the cut from one place to the other.
 local curtain = Instance.new("ScreenGui")
@@ -127,6 +132,7 @@ local function pick(id: string)
 	end
 	chosen = Robots.byId[id]
 	changed = os.clock()
+	Sounds.play(picked)
 	panel:choose(chosen)
 	refresh()
 end
@@ -145,6 +151,7 @@ local function changeEnemy(way: number)
 		return
 	end
 	enemy = (enemy + way) % (#Robots.list + 1)
+	Sounds.play(tick)
 	panel:against(Robots.list[enemy])
 end
 
@@ -223,6 +230,7 @@ local function close()
 		stage:destroy()
 		stage = nil
 	end
+	Light.hangar(false)
 	shownId, shownReady = nil, false
 
 	local old = before
@@ -248,6 +256,7 @@ local function fight()
 		return
 	end
 	busy = true
+	Sounds.play(go)
 	refresh()
 	local mine = opening
 	local against = Robots.list[enemy]
@@ -390,6 +399,7 @@ local function open()
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
 	end)
 
+	Light.hangar(true)
 	local new = Stage.new(workspace, PLACE)
 	stage = new
 	for id, template in templates do

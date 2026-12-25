@@ -60,7 +60,8 @@ here (not only in the local memory) and commit.
   transformation. 3. shooting, effects, sound. 4. a player gets in and drives it (level: high). 5. the fight
   against an enemy mech: punch, shield, cannon, health, knockout (level: high).
   6. four robots to choose from, with their own colours, looks, powers and punches (level: high).
-  All six are done (2026-12-25); the owner still has to listen to the sounds and fight in them.
+  7. the arena: walls, covers that break, audience, lights, screens and their sounds (level: high).
+  All seven are done (2026-12-25); the owner still has to listen to the sounds and fight in them.
 
 ## Tools and safety
 

@@ -3,7 +3,9 @@
 -- so it can do nothing that a player can't. How good it is, is written at the top.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Field = require(Shared.Mech.Field)
 local Fight = require(Shared.Mech.Fight)
+local Shot = require(Shared.Mech.Shot)
 
 local Clock = require(script.Parent.Clock)
 local Fighter = require(script.Parent.Fighter)
@@ -27,9 +29,18 @@ local PUNCH_ROOM = 4
 -- How likely it is to use its power in one thought, when that would hit.
 local POWER_CHANCE = 0.16
 
+-- How often it hides behind a cover: after a shot, when it is nearly down, and when its shield is empty. It goes only to one
+-- that is this near, and waits there this long at most.
+local HIDES, HIDES_HURT, HIDES_EMPTY = 0.25, 0.6, 0.5
+local HIDE_NEAR, HIDE_WAIT = 62, 2.4
+-- How often it shoots at the cover that the enemy stands behind, instead of looking for another place.
+local BREAKS = 0.45
+-- How far ahead it looks for what stands in its way.
+local LOOK = 26
+
 local FLAT = Vector3.new(1, 0, 1)
 
-type Plan = "shoot" | "rush" | "back"
+type Plan = "shoot" | "rush" | "back" | "hide"
 type Data = {
 	me: Fighter.Fighter,
 	foe: Fighter.Fighter,
@@ -55,6 +66,11 @@ type Data = {
 	fresh: boolean,
 	sinceThought: number,
 	pauseUntil: number,
+	-- The cover it hides behind, and until when it waits there.
+	cover: Field.Cover?,
+	waitUntil: number?,
+	-- Whether it breaks a cover that is in the way of this shot.
+	breaks: boolean,
 }
 export type Brain = typeof(setmetatable({} :: Data, Brain))
 
@@ -80,6 +96,9 @@ function Brain.new(me: Fighter.Fighter, foe: Fighter.Fighter): Brain
 			fresh = true,
 			sinceThought = 0,
 			pauseUntil = 0,
+			cover = nil :: Field.Cover?,
+			waitUntil = nil :: number?,
+			breaks = false,
 		} :: Data,
 		Brain
 	)
@@ -91,7 +110,43 @@ function Brain.pause(self: Brain, seconds: number)
 	self.fresh = true
 end
 
+-- The nearest cover to hide behind, or nil.
+local function refuge(self: Brain): Field.Cover?
+	local me, foe = self.me, self.foe
+	local field, thick = me.ring.field, Fight.thick(me.robot)
+	local best: Field.Cover?
+	local nearest = HIDE_NEAR
+	for _, cover in field.covers do
+		local place = Field.behind(cover, foe.pilot.position, thick)
+		local far = ((place - me.pilot.position) * FLAT).Magnitude
+		local inside = ((place - field.center) * FLAT).Magnitude < field.radius
+		-- Not one that the enemy is at already.
+		local free = ((place - foe.pilot.position) * FLAT).Magnitude > NEAR
+		if cover.standing and inside and free and far < nearest then
+			best, nearest = cover, far
+		end
+	end
+	return best
+end
+
 local function choose(self: Brain, distance: number, now: number)
+	local me = self.me
+	local hides = if self.plan == "shoot" then HIDES else 0
+	if me.health < me.robot.health * Fight.HURT then
+		hides = HIDES_HURT
+	end
+	if me.energy < Fight.ENERGY * 0.3 then
+		hides = math.max(hides, HIDES_EMPTY)
+	end
+	if self.plan ~= "hide" and distance > NEAR and math.random() < hides then
+		local cover = refuge(self)
+		if cover then
+			self.plan, self.left, self.planUntil = "hide", 1, now + 10
+			self.cover, self.waitUntil = cover, nil
+			return
+		end
+	end
+	self.breaks = math.random() < BREAKS
 	local shoots = if self.plan == "shoot" then 1 - RUSHES elseif distance > FAR then 0.9 else SHOOTS
 	if distance > NEAR and math.random() < shoots then
 		self.plan, self.left, self.planUntil = "shoot", math.random(1, 2), now + 12
@@ -122,7 +177,11 @@ local function defend(self: Brain, now: number, way: Vector3, distance: number)
 	local shot = foe.shot
 	if shot and shot ~= self.seenShot and now > shot.at - foe.robot.shot.charge + REACTION then
 		self.seenShot = shot
-		if Fight.shotDamage(foe.robot.shot, shot.target, me.pilot.position) > 0 then
+		local from = Shot.muzzle(foe.robot, foe.pilot:root())
+		if
+			Fight.shotDamage(foe.robot.shot, shot.target, me.pilot.position) > 0
+			and not Shot.stopped(me.ring.field, from, me.pilot.position)
+		then
 			local roll = math.random()
 			local lands = shot.at + shot.flight - now
 			if roll < BLOCKS_SHOT then
@@ -146,6 +205,8 @@ local function useful(self: Brain, now: number, way: Vector3, distance: number):
 		return distance < 80 and (foe.shot ~= nil or foe.punch ~= nil or foe.power ~= nil or distance < NEAR)
 	elseif foe.guard then
 		return false
+	elseif rules.kind ~= "nova" and Field.blocked(me.ring.field, me.pilot.position, foe.pilot.position) then
+		return false
 	elseif rules.kind == "nova" then
 		return distance < rules.reach * 0.85
 	elseif rules.kind == "inferno" then
@@ -156,11 +217,26 @@ local function useful(self: Brain, now: number, way: Vector3, distance: number):
 	return distance > rules.reach and distance < far * 0.9 and way:Dot(me.pilot:root().LookVector) > 0.5
 end
 
+-- Walks the way `wish`, around what stands there.
+local function walk(self: Brain, wish: Vector3)
+	local me = self.me
+	local speed = math.min(wish.Magnitude, 1)
+	if speed < 0.05 then
+		me.move = Vector3.zero
+		return
+	end
+	local from = me.pilot.position
+	me.move = Field.way(me.ring.field, from, from + wish.Unit * LOOK, Fight.thick(me.robot)) * speed
+end
+
 local function think(self: Brain, now: number)
 	local me, foe = self.me, self.foe
+	local field, thick = me.ring.field, Fight.thick(me.robot)
 	local offset = (foe.pilot.position - me.pilot.position) * FLAT
 	local distance = math.max(offset.Magnitude, 0.1)
 	local way = offset / distance
+	-- Around the covers.
+	local toFoe = Field.way(field, me.pilot.position, foe.pilot.position, thick)
 
 	if now < self.pauseUntil or foe.down or me.down then
 		me:rest()
@@ -177,7 +253,7 @@ local function think(self: Brain, now: number)
 	if now < self.dodgeUntil and not me:charging() then
 		-- Without the cannon it is quick.
 		me:setCannon(false)
-		me.move = self.dodge
+		walk(self, self.dodge)
 		return
 	end
 
@@ -190,7 +266,7 @@ local function think(self: Brain, now: number)
 	end
 	if me.power or me.next == "power" then
 		me.aim = foe.pilot.position
-		me.move = way
+		me.move = toFoe
 		return
 	end
 
@@ -216,7 +292,13 @@ local function think(self: Brain, now: number)
 		if not me.cannon then
 			me:setCannon(true)
 		end
-		me.move = (across - way * math.clamp((70 - distance) / 25, -1, 1)).Unit
+		local wall = Field.blocked(field, Shot.muzzle(me.robot, me.pilot:root()), foe.pilot.position)
+		if wall and not self.breaks then
+			-- To the side where the cover ends first.
+			local beside = (me.pilot.position - wall.position):Dot(way:Cross(Vector3.yAxis))
+			across = way:Cross(Vector3.yAxis) * (if beside >= 0 then 1 else -1)
+		end
+		walk(self, across - way * math.clamp((70 - distance) / 25, -1, 1))
 		if me:charging() then
 			-- Luck for the next one; if it changed all the time, the barrel would never settle.
 			self.lead = math.random() * 0.8
@@ -225,7 +307,9 @@ local function think(self: Brain, now: number)
 			local quick = math.min(foe.pilot:velocity().Magnitude / 8, 1)
 			local ahead = foe.pilot:velocity() * (me.robot.shot.charge * self.lead)
 			me:aimAt(foe.pilot.position + ahead + self.miss * quick)
-			if self.left > 0 and not me.firing and not me.shot then
+			if wall and not self.breaks then
+				me.firing = false
+			elseif self.left > 0 and not me.firing and not me.shot then
 				me:fire()
 				self.left -= 1
 			end
@@ -237,10 +321,10 @@ local function think(self: Brain, now: number)
 		me:setCannon(false)
 		me.aim = foe.pilot.position
 		if distance > math.max(me.robot.punch.reach - PUNCH_ROOM, Fight.apart(me.robot, foe.robot) + 1) then
-			me.move = way
+			me.move = toFoe
 			self.strikeAt = math.max(self.strikeAt, now + math.random() * 0.35)
 		else
-			me.move = across * 0.4
+			walk(self, across * 0.4)
 			if
 				now >= self.strikeAt
 				and not me.punch
@@ -261,8 +345,30 @@ local function think(self: Brain, now: number)
 				end
 			end
 		end
+	elseif self.plan == "hide" then
+		if me:charging() then
+			return
+		end
+		me:setCannon(false)
+		me.aim = foe.pilot.position
+		local cover = self.cover
+		if not cover or not cover.standing or distance < NEAR then
+			self.planUntil = 0
+			return
+		end
+		local place = Field.behind(cover, foe.pilot.position, thick)
+		if ((place - me.pilot.position) * FLAT).Magnitude > 3 then
+			me.move = Field.way(field, me.pilot.position, place, thick)
+		else
+			me.move = Vector3.zero
+			local waits = self.waitUntil or now + HIDE_WAIT * (0.4 + 0.6 * math.random())
+			self.waitUntil = waits
+			if now > waits then
+				self.planUntil = 0
+			end
+		end
 	elseif not me.punch then
-		me.move = (across * 0.5 - way).Unit
+		walk(self, across * 0.5 - way)
 	end
 end
 

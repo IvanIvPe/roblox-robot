@@ -1,6 +1,7 @@
 # Fighting mechs: where everything is
 
-Four big mechs made completely by code: no uploaded meshes, no Store models. A player chooses one and an enemy, and they fight.
+Four big mechs made completely by code: no uploaded meshes, no Store models. A player chooses one and an enemy, and they fight
+in a hi-tech arena with an audience and covers that break.
 Read this before searching the code.
 
 | Robot | Looks | Punch | Shot | Power |
@@ -22,7 +23,8 @@ Read this before searching the code.
 | `src/shared/Mech/Pilot.luau` | What it does: walks to a goal (`step`) or where the driver wants (`drive`), seconds into the opening of the cannon. Same numbers on server and client |
 | `src/shared/Mech/Motion.luau` | The pose: breathing, steps, the arm into the cannon, four punches (`STYLES`), four powers (`POWERS`), shield, hits, knees, cheering. Pure numbers, no recorded animations |
 | `src/shared/Mech/Pose.luau` | Puts a pose on a model of any size |
-| `src/shared/Mech/Shot.luau` | One shot in numbers: charge, cooldown, reach, speed, who is hit. Same on server and client |
+| `src/shared/Mech/Shot.luau` | One shot in numbers: charge, cooldown, reach, speed, what stops it. Same on server and client |
+| `src/shared/Mech/Field.luau` | **Where a mech can be**: the edge, the covers, the way around them, what stands between two points |
 | `src/shared/Mech/Fight.luau` | **The rules that are the same for all robots**: who is hit, shield and energy, stun, push, slow, fire |
 | `src/shared/Mech/Helm.luau` | On the driver's client: what the driver wants now. `Drive` and `Puppet` write and read it |
 | `src/shared/Mech/Puppet.luau` | Client: runs Pilot and Motion for one model, sets the joints every frame, tells Effects what happens |
@@ -30,9 +32,14 @@ Read this before searching the code.
 | `src/shared/Mech/Burst.luau` | Client: flying lumps and rings from a fixed number of parts that are used again |
 | `src/shared/Mech/Sounds.luau` | All sounds in one list: id, start, volume, speed; the listener with the limiter |
 | `src/shared/Mech/Shake.luau` | Client: camera shake; off when the player has reduced motion switched on |
-| `src/shared/Mech/Templates.luau` | Small meshes made once on the server: core and bolt of the shot, lumps, ring, snowman |
+| `src/shared/Mech/Templates.luau` | Small meshes made once on the server: core and bolt of the shot, lumps, ring |
+| `src/shared/Arena/Plan.luau` | **The arena in numbers**: size, starts, places and size of the covers. Rules, models and Balance all read it |
+| `src/shared/Arena/Look/` | What the arena looks like, one file for each part of it: `build`, `cover` |
+| `src/shared/Arena/Light.luau` | Client: the evening in the arena, daylight in the hangar |
 | `src/shared/Demo/` | `Commands` (the buttons), `Check` (measures the motion), `Preview` (frozen copies in a row, in Edit) |
-| `src/server/Demo.server.luau` | The arena of the test place: builds the four robots, puts two of them and seven snowmen in it, rounds, duels, checks the choice, the commands and the wishes of the driver |
+| `src/server/Demo.server.luau` | The fights in the test place: builds the four robots, puts two of them in the arena, rounds, duels, checks the choice, the commands and the wishes of the driver |
+| `src/server/Arena.luau` | Puts the arena into the place: invisible walls, floor and covers at once, the look some seconds later |
+| `src/server/Ring.luau` | The covers in a fight: health, breaking, coming back. No instances, so Balance has them too |
 | `src/server/Fighter.luau` | One mech on the server: weapons, power, shield, health, what hits left behind. Whoever commands it only writes wishes into it |
 | `src/server/Brain.luau` | The computer in a mech. It uses the same wishes as a driver; how good it is, is written at the top |
 | `src/server/Balance.luau` | Lets the computer fight every pair hundreds of times without models and counts who wins |
@@ -40,7 +47,8 @@ Read this before searching the code.
 | `src/server/Ground.luau` | The height of the ground under a point |
 | `src/server/Cockpit.luau` | Getting in and out: the prompt, one driver at a time, the hidden character |
 | `src/client/Choose/` | The screen where the player chooses: `init` (keys, camera, asks the server), `Stage` (the hangar, 3000 studs up, only on this client), `Panel` (the words and buttons) |
-| `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Buttons` (demo buttons, keys, gamepad, what the player points at), `Targets` (a snowman bursts), `Drive` (camera, crosshair and the wishes of the driver) |
+| `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Buttons` (demo buttons, keys, gamepad, what the player points at), `Drive` (camera, crosshair and the wishes of the driver) |
+| `src/client/Arena/` | The arena comes alive: `Story` (tells the others what happens in the fight), `Covers` (plates fly off), `Crowd` (audience and lights), `Screens`, `Noise` (the audience and the horn), `View` (the camera of a player on foot stays inside) |
 
 ## How it works
 
@@ -104,12 +112,34 @@ hangar use clones, so choosing a robot takes no time.
 - `Fighter:hurt` is the only place that takes health. It throws the mech back, stuns it, and tells the clients `Hurt` (push, stun, damage,
   blocked). After a stun it is steady for 1.7 s, or the first hit would win the round.
 - Attributes for the look: `Health`, `Energy`, `Wins`, `Guard`, `Down`, `Cheer`, `Robot`, `PowerAt`, `Duel`; `Drivable` marks the one that has the prompt.
+- Thrown against the wall or a cover faster than `SLAM`, a mech loses a little health and is pushed back.
 - Below 35% health it smokes. Knocked out: on its knees, all lights off, the winner lifts its drill.
-- The brain plans `shoot`, `rush` or `back`. It chooses its aiming mistake once for each shot. When that changed with every thought, the barrel
+- The brain plans `shoot`, `rush`, `back` or `hide`: when it is hurt or out of shield energy it goes behind a cover near it. When its enemy
+  hides, it goes around, or shoots the cover to pieces. It chooses its aiming mistake once for each shot. When that changed with every thought, the barrel
   never settled and it hardly ever fired.
-- Duels last 27 to 49 s a round, and every round is another pair.
-- Balance (2026-12-25, 300 fights a pair): Frost wins 50%, Magma 46%, Volt 50%, Colossus 54%; no pair is worse than 37 to 63. Goal after a
+- Duels last 28 to 50 s a round, and every round is another pair.
+- Balance (2026-12-25, in the arena, 300 fights a pair): Frost wins 47%, Magma 54%, Volt 47%, Colossus 52%; no pair is worse than 38 to 62. Goal after a
   change: every robot 45 to 55%, every pair 35 to 65. With 300 fights a result can be 3% off. It measures the computer, not players.
+
+## The arena
+
+- Its frame lies in the middle, on top of the floor (0.5 over the ground of the place): the first mech starts on -X. Everything is the same on both
+  sides, or the fight would not be fair.
+- The middle of a mech stays within `Plan.RADIUS` (120); the wall stands at 134. Six covers: `COVERS`. A cover takes 36 damage, about
+  three shots, loses one of its six plates for every 6, breaks, and comes up again after 18 s when nobody stands there. A new round brings all of them back.
+- A shot is checked once, when it leaves the barrel: server and clients work out the same with `Shot.stopped`. A dash breaks a cover on its way,
+  the inferno doesn't go through one, and punches hit it too.
+- Walking goes around covers (`Field.way`); a body that is pushed into one is put beside it (`contain` in Pilot).
+- The invisible walls have `CanQuery` off: the camera of a driver can be outside of the ring, and the crosshair must not stop there.
+- A cover is a model with the tag `MechCover` and the attributes `Radius`, `Health` (0 to 1), `Standing` and `From` (where the last hit came from: that
+  side loses its plate). The colliders are there at once, the child `Look` some seconds later.
+- The clients wait until as many parts have arrived as the attribute `Parts` of a `Look` says (`whole`).
+- Parts with the attribute `Team` (-1 or 1) take the colour of the robot on their half; with `Fans` they are audience and jump. All of it is
+  moved and coloured on the client only.
+- `Light` changes `Lighting` on each client, not in the saved place and never on the server: its values would overwrite the hangar's.
+- Behind the wall nothing solid stands above `Plan.free`: the camera of a driver hangs there. On foot `View` stops the camera in front of
+  the wall and the covers; Roblox's own check lets it through, because their looks don't collide and their colliders are invisible.
+- 353 parts and about 95,800 triangles, and 144 parts with 11,000 triangles for the covers. It arrives on the client about 7 s after the start.
 
 ## How a robot is chosen
 
@@ -117,7 +147,8 @@ hangar use clones, so choosing a robot takes no time.
   fights, X closes, dragging turns the robot.
 - The client asks with the RemoteFunction `MechChoose(mine, enemy or nil)`; the server checks both ids, waits 2 s between choices and says
   no while somebody drives. Then it puts both in their corners and the player inside.
-- The lights of the hangar are weak on purpose: the sun shines in there too, and with more the armour lost its own colours.
+- The hangar has the daylight of the saved place, and its own lamps are weak: with more the armour lost its own colours. Lamps alone are not
+  enough: in low quality, also in the first seconds of a Play, Roblox does not draw them, and the robot was nearly black in the evening light.
 - `Stage.warm` keeps one hidden copy of every robot behind the back wall. A client loads our meshes only when it draws them, and without
   the copies the table was empty for 1 to 3 s at the first look at a robot. In the first seconds after joining it can still happen.
 
@@ -128,8 +159,7 @@ hangar use clones, so choosing a robot takes no time.
 - A client sends `Fire` with the point it means. The server takes only the direction and the distance from it (45 to 190 studs
   from the mech), finds the ground there, opens the cannon if needed, and Pilot turns the body until the barrel is in line.
 - When it has pointed there for half a second, the server sends the RemoteEvent `Shot` (in the model) with the time of the shot,
-  the target and the flight time, 1.4 s ahead. Every client charges, fires and hits by that clock (`GetServerTimeNow`); the
-  server takes the hit snowmen away at the same moment. Next charge 1.2 s after a shot at the earliest.
+  the target and the flight time, 1.4 s ahead. Every client charges, fires and hits by that clock (`GetServerTimeNow`). Next charge 1.2 s after a shot at the earliest.
 - A command that comes while it charges waits until the shot is out.
 - Damage is `shot.damage` in the middle and `shot.edge` at the edge (`Fight.shotDamage`). Nothing hurts the characters of players.
 - The barrel is aimed from the elbow, where it turns; from the shoulder it pointed 4 to 7° beside the target.
@@ -147,7 +177,7 @@ hangar use clones, so choosing a robot takes no time.
 - The driver's client runs `Pilot:drive` ahead of the server, or walking would lag by the ping. The server answers 10 times a second with
   `Root` and `Stamp`, the time those wishes were sent; the client compares with where it was itself at `Stamp` (`remember`, `reconcile`)
   and moves only by the difference.
-- More attributes: `Driver` (UserId, or nil), `Move`, `Stamp`, `FieldCenter` and `FieldRadius` (the driver can't leave that circle, 200).
+- More attributes: `Driver` (UserId, or nil), `Move`, `Stamp`, `FieldCenter`, `FieldRadius` and `FieldWall` (the circle for the mech, and the wall that stops shots).
 - Shield, punch, stun and knees are guessed on the driver's client too (`Puppet`), health is not.
 - The character is anchored, invisible, 44 studs above the mech; `ReplicationFocus` is the invisible part `Seat`. Death, a reset
   and leaving the game get the driver out. Getting out while it runs: `Pilot:rest` says where it will stop, and the player is put
@@ -164,11 +194,12 @@ hangar use clones, so choosing a robot takes no time.
 4. Play: E at the feet of the mech drives it. On foot, buttons on the right, or C (cannon), F (fire where the mouse points; on touch and gamepad the middle of the screen),
    V (come here), G (choose robots), B (both mechs fight by themselves).
 5. After a change in Motion, Pilot, Shot or Fight, from the command bar in Edit; it must say PASS:
-   `print(require(game.ReplicatedStorage.Shared:Clone().Demo.Check)())` (all robots; with an id only that one)
+   `print(require(game.ReplicatedStorage.Shared:Clone().Demo.Check)())` (all robots; with an id only that one). The line `ring` throws and drives each robot around between the covers.
    After a change in Robots, Fight, Fighter or Brain also `print(require(game.ServerScriptService.MechServer:Clone().Balance)(300))`, 9 s.
 
 6. Sound: wire an `AudioAnalyzer` to `MechListener` on the camera, one to its limiter, and read `PeakLevel`. In a fight the listener reaches 2
-   to 3.5 and the limiter gives 0.89. A playing `AudioPlayer` proves nothing: ours all played while nobody could hear them.
+   to 3.5 and the limiter gives 0.89. How long the silence at the start of a sound is, and how loud it gets, `AudioPlayer:GetWaveformAsync` says, also in
+   Edit. A playing `AudioPlayer` proves nothing: ours all played while nobody could hear them.
 
 Tried in Studio with one player, keyboard: duels, a driven fight with all weapons, knocked out while driving, getting out and dying in the
 middle of a fight, taking over during a duel, 400 nonsense messages, a punch command every frame (4 punches in 6 s). 60 frames per second
@@ -176,5 +207,9 @@ with both mechs, no frame over 25 ms in 75 s of fighting. With 220 ms of simulat
 Turning the view was tried through the input action of the camera, not with a real mouse on purpose.
 With the four robots (2026-12-25): every punch, shot and power seen in Play, the choice screen by keys, dragging and X, dying while it is
 open, nonsense sent to `MechChoose`, a new pair after each knockout; no frame over 25 ms in 30 s of a duel. The slow connection was not tried again.
+In the arena (2026-12-25): a driven fight with the back to the wall, a dash into a cover, a cover losing plates, breaking and coming back, a knockout,
+getting out at the wall, nonsense commands, the choice screen in low quality. 60 frames per second in 50 s of a duel with 1 to 2% of the frames at
+22 to 41 ms; they did not fall together with hits or breaking covers, and Studio was in the background. The listener reached 2, the limiter gave 0.89.
+Not seen in Play: a mech thrown against the wall (only `Check` throws them), and a computer that hides.
 Not tried: touch and gamepad in a fight and on the choice screen (no phone tests, the owner's wish), several players, a published game. "Allow Mesh / Image APIs"
 is on in "Robot Fight"; a place where it is off builds no robot.

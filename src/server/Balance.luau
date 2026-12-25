@@ -5,27 +5,26 @@
 -- About 200 fights a second. Both sides think the same way, so this measures the numbers in Robots, not the players.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Plan = require(Shared.Arena.Plan)
 local Fight = require(Shared.Mech.Fight)
 local Robots = require(Shared.Mech.Robots)
 
 local Brain = require(script.Parent.Brain)
 local Clock = require(script.Parent.Clock)
 local Fighter = require(script.Parent.Fighter)
+local Ring = require(script.Parent.Ring)
 
 local DT = 1 / 30
 -- A fight that takes longer than this is a draw.
 local LONGEST = 240
-local FIELD = { center = Vector3.zero, radius = 200 }
--- As far apart as in the arena.
-local HALF = 63.5
 local WORK = 1 / 60
 
 type Tally = { [string]: number }
 
-local function fighter(robot: Robots.Robot, side: number, dealt: Tally): Fighter.Fighter
-	local home = CFrame.lookAt(Vector3.new(side * HALF, 0, 0), Vector3.zero)
+local function fighter(robot: Robots.Robot, side: number, dealt: Tally, ring: Ring.Ring): Fighter.Fighter
+	local home = CFrame.lookAt(Vector3.new(side * Plan.HALF, 0, 0), Vector3.zero)
 	local model = Instance.new("Model")
-	local mech = Fighter.new(model, robot, home, FIELD)
+	local mech = Fighter.new(model, robot, home, ring)
 	-- Nobody watches.
 	local silent = mech :: any
 	silent.publish = function() end
@@ -41,7 +40,8 @@ end
 -- Returns the share of its health that the winner has left: over 0 when the first one won, under 0 when the second did.
 local function fight(a: Robots.Robot, b: Robots.Robot, dealtA: Tally, dealtB: Tally): (number, number)
 	Clock.simulated = 1000
-	local first, second = fighter(a, -1, dealtB), fighter(b, 1, dealtA)
+	local ring = Ring.new(CFrame.identity)
+	local first, second = fighter(a, -1, dealtB, ring), fighter(b, 1, dealtA, ring)
 	first.foe, second.foe = second, first
 	local brains = { Brain.new(first, second), Brain.new(second, first) }
 	first:revive()
@@ -59,6 +59,7 @@ local function fight(a: Robots.Robot, b: Robots.Robot, dealtA: Tally, dealtB: Ta
 			mech:update(DT)
 			mech.pilot:apart(mech.foe.pilot.position, apart)
 		end
+		ring:update({ first.pilot.position, second.pilot.position })
 	end
 	local result = 0
 	if first.down ~= second.down then
@@ -92,7 +93,7 @@ return function(rounds: number): string
 			fights[b.id] = (fights[b.id] or 0) + rounds
 			local function parts(dealt: Tally): string
 				local text = {}
-				for _, kind in { "punch", "shot", "power" } do
+				for _, kind in { "punch", "shot", "power", "wall" } do
 					table.insert(text, `{kind} {math.round((dealt[kind] or 0) / rounds)}`)
 				end
 				return table.concat(text, ", ")

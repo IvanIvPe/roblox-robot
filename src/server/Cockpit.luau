@@ -17,6 +17,8 @@ local FARTHEST = REACH + 14
 local ABOVE = 44
 local OUT = 15
 
+-- Where the mech comes to stand without a driver, and what moves a place beside it out of walls and covers.
+type Rest = () -> (CFrame, (place: Vector3) -> Vector3)
 type Data = {
 	model: Model?,
 	size: number,
@@ -24,14 +26,14 @@ type Data = {
 	prompt: ProximityPrompt,
 	driver: Player?,
 	restore: { () -> () },
-	rest: () -> CFrame,
+	rest: Rest,
 	entered: (player: Player) -> (),
 	left: () -> (),
 }
 export type Cockpit = typeof(setmetatable({} :: Data, Cockpit))
 
--- `rest` says where the mech comes to stand without a driver; `entered` and `left` are called after the driver has changed.
-function Cockpit.new(rest: () -> CFrame, entered: (player: Player) -> (), left: () -> ()): Cockpit
+-- `entered` and `left` are called after the driver has changed.
+function Cockpit.new(rest: Rest, entered: (player: Player) -> (), left: () -> ()): Cockpit
 	local seat = Instance.new("Part")
 	seat.Name = "Seat"
 	seat.Anchored = true
@@ -167,8 +169,8 @@ function Cockpit.leave(self: Cockpit)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if character and humanoid and humanoid.RootPart then
-		local rest = self.rest()
-		local under = rest * CFrame.new(0, 0, -OUT)
+		local rest, open = self.rest()
+		local under = rest.Rotation + open(rest * Vector3.new(0, 0, -OUT))
 		local params = RaycastParams.new()
 		params.FilterDescendantsInstances = { character }
 		local ground = workspace:Raycast(under.Position + Vector3.yAxis * 30, Vector3.yAxis * -100, params)

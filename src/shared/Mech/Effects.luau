@@ -30,6 +30,7 @@ type Data = {
 	tinted: number,
 	on: boolean,
 	shield: number,
+	guarding: boolean,
 	heat: number,
 	core: BasePart,
 	coreSize: Vector3,
@@ -448,6 +449,8 @@ function Effects.new(model: Model): Effects
 			Freeze = chest,
 			Off = intake,
 			On = intake,
+			Guard = chest,
+			Slam = sparkPlace,
 		} :: { [string]: BasePart }
 	do
 		voices[name] = Sounds.voice(name, parent)
@@ -467,6 +470,7 @@ function Effects.new(model: Model): Effects
 			tinted = 0,
 			on = true,
 			shield = 0,
+			guarding = false,
 			heat = 0,
 			core = core,
 			coreSize = core.Size,
@@ -781,7 +785,9 @@ function Effects.hurt(self: Effects, position: Vector3, way: Vector3, strength: 
 		local size = 0.3 + 0.45 * math.random()
 		Burst.chunk(position, side - way * 14, size, 0.9 + 0.6 * math.random(), floor, self.robot.bar)
 	end
-	if loud then
+	if kind == "wall" then
+		Sounds.play(self.voices.Slam)
+	elseif loud then
 		Sounds.play(self.voices.Hit, 0.55 + 0.45 * strength)
 	end
 	Shake.hit(position, 0.62 * strength, 170)
@@ -889,6 +895,12 @@ function Effects.update(
 	root: CFrame
 )
 	updatePower(self, dt, now, root)
+	if guard ~= self.guarding then
+		self.guarding = guard
+		if guard then
+			Sounds.play(self.voices.Guard)
+		end
+	end
 	self.spin += dt * (3 + 9 * charge)
 	self.flash = math.max(self.flash - dt * 5, 0)
 	self.hitFlash = math.max(self.hitFlash - dt * 3.2, 0)

@@ -4,12 +4,14 @@
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Fight = require(Shared.Mech.Fight)
+local Field = require(Shared.Mech.Field)
 local Pilot = require(Shared.Mech.Pilot)
 local Robots = require(Shared.Mech.Robots)
 local Shot = require(Shared.Mech.Shot)
 
 local Clock = require(script.Parent.Clock)
 local Ground = require(script.Parent.Ground)
+local Ring = require(script.Parent.Ring)
 
 local Fighter = {}
 Fighter.__index = Fighter
@@ -18,7 +20,8 @@ local PUBLISH, PUBLISH_DRIVEN = 0.5, 0.1
 -- Seconds the barrel gets to settle on the target.
 local SETTLE, SETTLE_DRIVEN = 0.5, 0.15
 
-type Fired = { at: number, target: Vector3, flight: number }
+-- `gone`: it has left the barrel.
+type Fired = { at: number, target: Vector3, flight: number, gone: boolean }
 -- `done` counts the hits it has already made.
 type Punch = { at: number, stepped: boolean, done: number }
 type Power = { at: number, done: number }
@@ -26,7 +29,7 @@ type Data = {
 	model: Model,
 	robot: Robots.Robot,
 	pilot: Pilot.Pilot,
-	field: Pilot.Field,
+	ring: Ring.Ring,
 	-- The other mech, and whether hits take health now or are only felt.
 	foe: any,
 	counts: boolean,
@@ -69,8 +72,7 @@ type Data = {
 	wins: number,
 
 	sincePublish: number,
-	-- Set by the arena: where a shot landed, and that it is down.
-	onShot: (center: Vector3) -> (),
+	-- Set by the arena: that it is down.
 	onDown: () -> (),
 	-- Tells the clients through the RemoteEvents `Shot` and `Act` of the model.
 	tell: (event: string, ...any) -> (),
@@ -79,15 +81,16 @@ export type Fighter = typeof(setmetatable({} :: Data, Fighter))
 
 local function nothing() end
 
-function Fighter.new(model: Model, robot: Robots.Robot, home: CFrame, field: Pilot.Field): Fighter
-	model:SetAttribute("FieldCenter", field.center)
-	model:SetAttribute("FieldRadius", field.radius)
+function Fighter.new(model: Model, robot: Robots.Robot, home: CFrame, ring: Ring.Ring): Fighter
+	model:SetAttribute("FieldCenter", ring.field.center)
+	model:SetAttribute("FieldRadius", ring.field.radius)
+	model:SetAttribute("FieldWall", ring.field.wall)
 	return setmetatable(
 		{
 			model = model,
 			robot = robot,
 			pilot = Pilot.new(home, robot),
-			field = field,
+			ring = ring,
 			foe = nil :: any,
 			counts = false,
 			driven = false,
@@ -118,7 +121,6 @@ function Fighter.new(model: Model, robot: Robots.Robot, home: CFrame, field: Pil
 			fortressUntil = 0,
 			wins = 0,
 			sincePublish = 0,
-			onShot = nothing,
 			onDown = nothing,
 			tell = function(event: string, ...)
 				(model:FindFirstChild(event) :: RemoteEvent):FireAllClients(...)
@@ -168,7 +170,7 @@ end
 -- The point under the crosshair. With the cannon out: the place on the ground that the cannon can reach. False when the
 -- wish is nonsense.
 function Fighter.aimAt(self: Fighter, wish: unknown): boolean
-	local point = Shot.reach(self.pilot.position, wish)
+	local point = Shot.reach(self.pilot.position, wish, self.ring.field)
 	if not point then
 		return false
 	end
@@ -373,6 +375,7 @@ local function updatePunch(self: Fighter, now: number)
 	local moment = rules.hits[punch.done + 1]
 	if moment and time >= moment then
 		punch.done += 1
+		self.ring:strike(self.pilot:root(), rules.reach, rules.arc, rules.damage)
 		if self.foe and Fight.reaches(self.pilot:root(), self.foe.pilot.position, rules.reach, rules.arc) then
 			self.foe:hurt({
 				kind = "punch",
@@ -405,7 +408,15 @@ local function updatePower(self: Fighter, now: number)
 		-- Several hits are spread over the time it acts. The dash hits as soon as it is there.
 		local due = rules.release + power.done * (rules.till - rules.release) / rules.hits
 		local foe = self.foe
-		local there = foe and Fight.reaches(self.pilot:root(), foe.pilot.position, rules.reach, rules.arc)
+		local root = self.pilot:root()
+		local there = foe and Fight.reaches(root, foe.pilot.position, rules.reach, rules.arc)
+		if there and rules.kind == "inferno" and Field.blocked(self.ring.field, root.Position, foe.pilot.position) then
+			-- The breath does not go through a cover.
+			there = false
+		end
+		if time >= due and rules.kind ~= "dash" then
+			self.ring:strike(root, rules.reach, rules.arc, rules.damage)
+		end
 		if time >= due and (there or rules.kind ~= "dash") then
 			power.done += 1
 			if there then
@@ -421,6 +432,10 @@ local function updatePower(self: Fighter, now: number)
 			end
 		end
 	end
+	if rules.kind == "dash" and time >= rules.release and time < rules.till then
+		-- Nothing stops the dash: it breaks what stands in its way.
+		self.ring:touch(self.pilot.position, Fight.thick(self.robot), Fight.DASH_COVER)
+	end
 	if time >= rules.length then
 		self.power = nil
 	end
@@ -428,7 +443,9 @@ end
 
 local function land(self: Fighter, center: Vector3)
 	local rules, foe = self.robot.shot, self.foe
-	self.onShot(center)
+	for i, cover in self.ring.covers do
+		self.ring:hurt(i, Fight.shotDamage(rules, center, cover.position), center)
+	end
 	local damage = if foe then Fight.shotDamage(rules, center, foe.pilot.position) else 0
 	if damage > 0 then
 		foe:hurt({
@@ -453,7 +470,7 @@ local function updateShot(self: Fighter, now: number)
 			self.firing = false
 			local at = now + self.robot.shot.charge + 0.1
 			local flight = Shot.flight(self.robot, self.pilot:root(), self.aim)
-			self.shot = { at = at, target = self.aim, flight = flight }
+			self.shot = { at = at, target = self.aim, flight = flight, gone = false }
 			self.readyAt = at + self.robot.shot.cooldown
 			self.tell("Shot", at, self.aim, flight)
 		end
@@ -463,6 +480,18 @@ local function updateShot(self: Fighter, now: number)
 		if not self.driven and self.aim == shot.target then
 			self.aim = nil
 			self:publish()
+		end
+		if not shot.gone then
+			-- Now it is clear what stands in its way.
+			shot.gone = true
+			local foe = self.foe
+			local hits = foe and Fight.shotDamage(self.robot.shot, shot.target, foe.pilot.position) > 0
+			local from = Shot.muzzle(self.robot, self.pilot:root())
+			local stopped = Shot.stopped(self.ring.field, from, if hits then foe.pilot.position else shot.target)
+			if stopped then
+				shot.target = stopped
+				shot.flight = ((stopped - from) * Vector3.new(1, 0, 1)).Magnitude / Shot.SPEED
+			end
 		end
 		local later = self.later
 		if later then
@@ -498,9 +527,19 @@ function Fighter.update(self: Fighter, dt: number)
 			guard = self.guard,
 			punch = if self.punch then now - self.punch.at else nil,
 			power = if self.power then now - self.power.at else nil,
-		}, self.field)
+		}, self.ring.field)
 	else
-		pilot:step(dt, self.goal, self.cannon, target)
+		pilot:step(dt, self.goal, self.cannon, target, self.ring.field)
+	end
+	if pilot.slam > Fight.SLAM and not self.down then
+		self.ring:touch(pilot.position, Fight.thick(self.robot), Fight.SLAM_COVER)
+		self:hurt({
+			kind = "wall",
+			damage = Fight.SLAM_DAMAGE,
+			from = pilot.position + pilot.against * 10,
+			push = Fight.SLAM_PUSH,
+			stun = 0,
+		})
 	end
 	updatePunch(self, now)
 	updatePower(self, now)

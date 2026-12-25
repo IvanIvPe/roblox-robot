@@ -2,6 +2,7 @@
 -- For looking at a movement in Edit: a row of frozen copies of the mech, one for each moment.
 
 local Mech = script.Parent.Parent.Mech
+local Field = require(Mech.Field)
 local Motion = require(Mech.Motion)
 local Pilot = require(Mech.Pilot)
 local Pose = require(Mech.Pose)
@@ -9,6 +10,9 @@ local Rig = require(Mech.Rig)
 local Robots = require(Mech.Robots)
 
 local Preview = {}
+
+-- Nothing in its way.
+local FIELD: Field.Field = { center = Vector3.zero, radius = 10000, wall = 10000, covers = {} }
 
 -- `punch`, `hurt` (the way it is thrown), `guard`, `down` and `cheer` are what a fight does to it.
 type Moment = {
@@ -96,7 +100,7 @@ function Preview.strip(
 					end
 				end
 			end
-			pilot:step(dt, goal, cannon)
+			pilot:step(dt, goal, cannon, nil, FIELD)
 			pose = motion:step(dt, {
 				root = Pose.scaled(pilot:root(), 1 / size),
 				velocity = pilot:velocity() / size,

@@ -5,7 +5,9 @@
 -- a barrel that points elsewhere, a weapon that does not reach the enemy. From the command bar in Edit:
 -- `print(require(game.ReplicatedStorage.Shared:Clone().Demo.Check)())`, or `("Volt")` for one robot.
 
+local Arena = require(script.Parent.Parent.Arena.Plan)
 local Mech = require(script.Parent.Parent.Mech)
+local Field = require(script.Parent.Parent.Mech.Field)
 local Fight = require(script.Parent.Parent.Mech.Fight)
 local Motion = require(script.Parent.Parent.Mech.Motion)
 local Pilot = require(script.Parent.Parent.Mech.Pilot)
@@ -77,7 +79,7 @@ local function goalAt(time: number): CFrame
 	return if time < 12 then CFrame.new(0, 0, -45) else CFrame.new(20, 0, -10)
 end
 
-local FIELD = { center = Vector3.zero, radius = 60 }
+local FIELD: Field.Field = { center = Vector3.zero, radius = 60, wall = 74, covers = {} }
 local AROUND = Vector3.new(40, 0, 60)
 
 local leftAt: CFrame?
@@ -95,7 +97,7 @@ local plans: { Plan } = {
 		mostSpeed = 600,
 		mostAstray = 3,
 		step = function(pilot, time, cannon, target)
-			pilot:step(DT, goalAt(time), cannon, target)
+			pilot:step(DT, goalAt(time), cannon, target, FIELD)
 		end,
 		finish = goalAt(46).Position,
 	},
@@ -123,8 +125,8 @@ local plans: { Plan } = {
 				pilot:drive(DT, { move = move, cannon = cannon, target = target, guard = false }, FIELD)
 			else
 				-- The driver jumps out while it runs, and gets in again.
-				leftAt = leftAt or pilot:rest()
-				pilot:step(DT, leftAt :: CFrame, cannon, target)
+				leftAt = leftAt or pilot:rest(FIELD)
+				pilot:step(DT, leftAt :: CFrame, cannon, target, FIELD)
 				strayed = (pilot.position - (leftAt :: CFrame).Position).Magnitude
 			end
 		end,
@@ -343,6 +345,85 @@ local function run(robot: Robots.Robot, plan: Plan): string
 	)} deg/s at {fastestAt} s, ` .. `could fire after {aimedAfter} s, {astray} degrees astray, top speed {quickest}, farthest {farthest}, weapon {reached} from the enemy`
 end
 
+-- The ring with its covers: thrown and steered about at random, a mech never stands in a cover or outside, and by itself it
+-- walks around everything to any free place. Always the same random numbers.
+local function ring(robot: Robots.Robot): string
+	local random = Random.new(7)
+	local covers = {}
+	for i, spot in Arena.COVERS do
+		covers[i] = { position = spot, radius = Arena.COVER_RADIUS, standing = true }
+	end
+	local field: Field.Field = { center = Vector3.zero, radius = Arena.RADIUS, wall = Arena.WALL, covers = covers }
+	local thick = Fight.thick(robot)
+	local function depth(position: Vector3): number
+		local deepest = position.Magnitude - Arena.RADIUS
+		for _, cover in covers do
+			deepest = math.max(deepest, cover.radius + thick - (position - cover.position).Magnitude)
+		end
+		return deepest
+	end
+	local function anywhere(): Vector3
+		local far = random:NextNumber(0, Arena.RADIUS - 4)
+		return CFrame.Angles(0, random:NextNumber(0, 6.28), 0) * Vector3.new(far, 0, 0)
+	end
+
+	local problems = {}
+	local pilot = Pilot.new(CFrame.new(Arena.HALF, 0, 0), robot)
+	local deepest, slams = 0, 0
+	local move = Vector3.zero
+	for i = 1, 60 * 300 do
+		if i % 90 == 1 then
+			move = random:NextUnitVector() * Vector3.new(1, 0, 1)
+		end
+		if i % 200 == 0 then
+			pilot:shove(random:NextUnitVector() * Vector3.new(1, 0, 1) * 28, 0.5)
+		end
+		local power = if robot.power.speed and i % 400 < 60 then (i % 400) / 60 else nil
+		pilot:drive(DT, { move = move, cannon = false, guard = false, power = power }, field)
+		deepest = math.max(deepest, depth(pilot.position))
+		slams += if pilot.slam > Fight.SLAM then 1 else 0
+	end
+	if deepest > 0.01 then
+		table.insert(problems, `it stands {deepest} deep in something`)
+	end
+	if slams == 0 then
+		table.insert(problems, "it never hit the wall")
+	end
+
+	local late, longest = 0, 0
+	for _ = 1, 25 do
+		local start = Field.open(field, anywhere(), thick)
+		local goal = Field.open(field, anywhere(), thick)
+		-- Pushed out of one cover into another one: no free place.
+		if depth(start) > 0.01 or depth(goal) > 0.01 then
+			continue
+		end
+		local walker = Pilot.new(CFrame.new(start), robot)
+		local time = 0
+		repeat
+			walker:step(DT, CFrame.new(goal), false, nil, field)
+			time += DT
+		until (walker.position - goal).Magnitude < 1 or time > 90
+		longest = math.max(longest, time)
+		late += if time > 90 then 1 else 0
+	end
+	if late > 0 then
+		table.insert(problems, `{late} times it did not arrive`)
+	end
+
+	local from, behind = Vector3.new(0, 20, 80), Vector3.new(0, 19, 10)
+	local stopped = Shot.stopped(field, from, behind)
+	if not stopped or math.abs(stopped.Z - (38 + Arena.COVER_RADIUS)) > 0.01 then
+		table.insert(problems, "a cover did not stop the shot")
+	end
+	covers[1].standing = false
+	if Shot.stopped(field, from, behind) then
+		table.insert(problems, "a broken cover stopped the shot")
+	end
+	local result = if #problems == 0 then "PASS" else `FAIL ({table.concat(problems, "; ")})`
+	return `{result} {robot.id} ring: thrown {slams} times against something, longest walk {math.round(longest)} s`
+end
+
 return function(only: string?): string
 	local results = {}
 	for _, robot in Robots.list do
@@ -357,6 +438,7 @@ return function(only: string?): string
 			results,
 			`{if close then "PASS" else "FAIL"} {robot.id} left alone: {strayed} studs from where it said it stops`
 		)
+		table.insert(results, ring(robot))
 	end
 	return table.concat(results, "\n")
 end

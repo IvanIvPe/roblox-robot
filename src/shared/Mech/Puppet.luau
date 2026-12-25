@@ -10,6 +10,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local Effects = require(script.Parent.Effects)
+local Field = require(script.Parent.Field)
 local Fight = require(script.Parent.Fight)
 local Helm = require(script.Parent.Helm)
 local Mech = require(script.Parent)
@@ -41,6 +42,12 @@ local HIT_HEIGHT, HIT_FRONT, SHIELD_FRONT = 21, 6, 12
 function Puppet.attach(model: Model): () -> ()
 	local robot = Robots.of(model)
 	local size = robot.scale
+	local field: Field.Field = {
+		center = model:GetAttribute("FieldCenter") :: Vector3,
+		radius = model:GetAttribute("FieldRadius") :: number,
+		wall = model:GetAttribute("FieldWall") :: number,
+		covers = Field.seen(),
+	}
 	local show = Pose.bind(model)
 	local effects = Effects.new(model)
 
@@ -163,10 +170,20 @@ function Puppet.attach(model: Model): () -> ()
 			if now >= shot.at then
 				motion:kick()
 				local hit = victim(shot.target)
+				local from = Shot.muzzle(robot, pilot:root())
+				-- The server works out the same: whether a cover stands in the way.
+				local stopped = Shot.stopped(field, from, if hit then chest(hit) else shot.target)
+				if stopped then
+					shot.target = Vector3.new(stopped.X, shot.target.Y, stopped.Z)
+					shot.flight = (stopped - from).Magnitude / Shot.SPEED
+				end
 				effects:fire(
 					shot,
-					if hit
+					if stopped
 						then function()
+							return stopped
+						end
+						elseif hit then function()
 							return chest(hit)
 						end
 						else nil
@@ -212,12 +229,8 @@ function Puppet.attach(model: Model): () -> ()
 		if shot then
 			target = shot.target
 		elseif mine then
-			target = Shot.reach(pilot.position, Helm.aim)
+			target = Shot.reach(pilot.position, Helm.aim, field)
 		end
-		local field = {
-			center = model:GetAttribute("FieldCenter") :: Vector3,
-			radius = model:GetAttribute("FieldRadius") :: number,
-		}
 		local driven = model:GetAttribute("Driven") == true
 		local cheer = model:GetAttribute("Cheer") == true
 		local goal = model:GetAttribute("Goal") :: CFrame
@@ -243,7 +256,7 @@ function Puppet.attach(model: Model): () -> ()
 					power = power,
 				}, field)
 			else
-				pilot:step(short, goal, cannon, target)
+				pilot:step(short, goal, cannon, target, field)
 			end
 			for other, theirs in Puppet.mechs do
 				if other ~= model then

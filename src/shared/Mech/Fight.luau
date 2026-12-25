@@ -48,13 +48,20 @@ local THICK = 9.5
 local BODY_RADIUS, BODY_HEIGHT = 8, 37
 local CHEST = 19
 
+-- Thrown against the wall or a cover with more than this speed, it gets hurt once more. Slower than any throw of a
+-- punch, faster than its own step into one.
+Fight.SLAM, Fight.SLAM_DAMAGE = 11, 3
+Fight.SLAM_PUSH = 5
+-- What a cover takes when a mech is thrown against it, and when one dashes into it.
+Fight.SLAM_COVER, Fight.DASH_COVER = 9, 100
+
 -- Seconds on the knees until both start again, and to get up.
 Fight.DOWN = 6
 Fight.RISE = 1.5
 
 -- What hits a mech, and where it comes from.
 export type Blow = {
-	kind: "punch" | "shot" | "power",
+	kind: "punch" | "shot" | "power" | "wall",
 	damage: number,
 	from: Vector3,
 	push: number,
@@ -122,9 +129,14 @@ function Fight.moves(robot: Robots.Robot, punch: number?, power: number?): (bool
 	return true, if power < robot.power.release then 1 else POWER_TURN, if acts then robot.power.speed or 0 else 0
 end
 
+-- Half the width of a mech, for everything it can't walk through.
+function Fight.thick(robot: Robots.Robot): number
+	return THICK * robot.scale
+end
+
 -- Two mechs never stand nearer to each other than this.
 function Fight.apart(a: Robots.Robot, b: Robots.Robot): number
-	return THICK * (a.scale + b.scale)
+	return Fight.thick(a) + Fight.thick(b)
 end
 
 -- Where a bolt hits a mech that stands at `position`.
