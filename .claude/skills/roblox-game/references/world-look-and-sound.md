@@ -108,7 +108,8 @@ candidates side by side, **labelled**, in the light of the game.
 - A sound that repeats gets a random pitch of ±5-10%, or it becomes unbearable.
 - Sounds of other players are quieter and only near. Music lower than the actions.
 - Music and effects each have their own switch, saved.
-- You can't judge a sound by its title. The owner listens before it stays.
+- You can't judge a sound by its title. The owner listens before it stays. What can be measured, also in Edit: play it into an `AudioAnalyzer` and read
+  the peak, when it comes, the length, and from `GetSpectrum` how much is deep (< 250 Hz) and how much is high.
 - Everything plays, nobody hears it, no error: the `AudioEmitter` was not directly under a part or attachment (ours was under the
   `AudioPlayer`), so it had no place in the world. Measure what arrives: `AudioListener` → `Wire` → `AudioAnalyzer.PeakLevel`. Above
   1 it crackles, and sounds that overlap add up.
@@ -116,5 +117,6 @@ candidates side by side, **labelled**, in the light of the game.
   on the emitters, then `Wire` → `AudioLimiter` (`MaxLevel` -1) → `Wire` → `AudioDeviceOutput`. Measured: never over 0.89.
 - `SoundService.DefaultListenerLocation` can't be read or set by a game script (December 2026), only in Studio. Look for an
   `AudioListener` under the camera and the character, and make one if there is none.
-- Good free sounds: `AssetService:SearchAudio` with `Artist = "Pro Sound Effects"`; it hardly lists clips under 11 s, `search_asset` of the Studio MCP does. Many files start with 0.1-0.2 s of silence: read
+- Good free sounds: `AssetService:SearchAudio` with `Artist = "Pro Sound Effects"` **and `AudioSubType = SoundEffect`**: the default is `Music`, which hides all
+  short clips. `search_asset` of the Studio MCP lists mostly sounds that players took from other games: don't use those. Many files start with 0.1-0.2 s of silence: read
   `AudioPlayer:GetWaveformAsync` and start at the hit with `TimePosition`.

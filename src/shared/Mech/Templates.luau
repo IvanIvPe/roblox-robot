@@ -52,8 +52,14 @@ local draw: { [string]: (Shape.Shape) -> () } = {
 			line = 0.07,
 		})
 	end,
-	Mound = function(shape)
-		shape:lathe(CFrame.identity, P(1, 0, 0.93, 0.05, 0.7, 0.09, 0, 0.13), 13, { color = Palette.snow, line = 0 })
+	-- A burnt place on the ground: a flat star with uneven rays.
+	Scorch = function(shape)
+		local outline = {}
+		for i, radius in { 1, 0.55, 0.8, 0.5, 0.95, 0.6, 0.72, 0.48, 1, 0.52, 0.85, 0.58, 0.68, 0.5, 0.92, 0.55 } do
+			local angle = i / 16 * 2 * math.pi
+			outline[i] = Vector2.new(math.cos(angle), math.sin(angle)) * radius
+		end
+		shape:plate(CFrame.Angles(math.pi / 2, 0, 0), outline, 0.06, { glow = true, line = 0 })
 	end,
 	Ring = function(shape)
 		shape:lathe(CFrame.identity, P(0.92, -0.5, 1, -0.5, 1, 0.5, 0.92, 0.5), 32, { glow = true, hollow = true })

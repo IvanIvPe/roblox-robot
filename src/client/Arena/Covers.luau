@@ -51,6 +51,7 @@ local PARKED = CFrame.new(0, 20000, 0)
 local WHITE = Color3.new(1, 1, 1)
 local LIGHT, HOT = Color3.fromRGB(176, 208, 255), Color3.fromRGB(255, 92, 44)
 local STEEL = Color3.fromRGB(120, 136, 176)
+local SPARK = Color3.fromRGB(255, 124, 28)
 local GRAVITY = 95
 -- A plate lies so long, then sinks into the floor; half of its height and of its thickness.
 local LIES, SINKS = 2.6, 1.1
@@ -163,6 +164,7 @@ local function explode(cover: Cover)
 		local out = Vector3.new(between(-1, 1), between(0, 1), between(-1, 1))
 		Burst.puff(center + Vector3.yAxis * between(3, 22), out * 34, between(3, 5.5), between(0.6, 1.1))
 	end
+	Burst.sparks(center + Vector3.yAxis * 12, Vector3.yAxis * 0.4, 40, 95, 1, center.Y, SPARK)
 	Sounds.play(cover.voices.CoverBreak)
 	Shake.hit(center, 0.8, 190)
 end
@@ -185,8 +187,6 @@ local function apply(cover: Cover)
 		for _, plate in cover.plates do
 			rise(plate)
 		end
-		Sounds.play(cover.voices.Rise)
-		task.delay(RISE, Sounds.play, cover.voices.Lock, 0.7)
 		return
 	elseif not standing then
 		return
@@ -218,9 +218,9 @@ local function apply(cover: Cover)
 		for i = 1, #up - wanted do
 			throw(up[i], 15, 9)
 		end
-		Sounds.play(cover.voices.Plate)
 	end
 	debris(cover, way, 7, 20)
+	Burst.sparks(cover.center + Vector3.yAxis * 14 + way * Plan.COVER_RADIUS, way, 14, 70, 0.8, cover.center.Y, SPARK)
 	cover.flash = 1
 	Sounds.play(cover.voices.CoverHit)
 	for _, side in { -1, 1 } do
@@ -300,7 +300,7 @@ local function add(model: Model)
 	end
 	local base = look:WaitForChild("base_paint") :: BasePart
 	local voices = {}
-	for _, name in { "CoverHit", "Plate", "CoverBreak", "Rise", "Lock" } do
+	for _, name in { "CoverHit", "CoverBreak" } do
 		voices[name] = Sounds.voice(name, base)
 	end
 	local cover: Cover = {

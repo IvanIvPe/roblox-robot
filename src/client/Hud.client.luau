@@ -29,7 +29,7 @@ local GOLD = Color3.fromRGB(255, 208, 70)
 local GAIN_AFTER, GAIN_COUNTS, GAIN_STAYS = 0.5, 0.8, 5.5
 
 local player = Players.LocalPlayer
-local tick, count, unlocked = Sounds.around("Tick"), Sounds.around("Count"), Sounds.around("Unlock")
+local tick, unlocked = Sounds.around("Tick"), Sounds.around("Unlock")
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "MechFightHud"
@@ -302,9 +302,6 @@ local function showGain(gain: Points.Gain)
 			return
 		end
 		gained.Text = `+{math.round(gain.points * i / steps)} POINTS`
-		if gui.Enabled then
-			Sounds.play(count)
-		end
 		task.wait(GAIN_COUNTS / steps)
 	end
 	if ready and gui.Enabled then

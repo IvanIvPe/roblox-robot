@@ -1,5 +1,5 @@
 --!strict
--- What one mech does to the world around it on this client: light, snow, sparks, smoke, sound and shaking, and what its
+-- What one mech does to the world around it on this client: light, dust, sparks, electricity, smoke, sound and shaking, and what its
 -- power looks like. Puppet says when.
 
 local Burst = require(script.Parent.Burst)
@@ -45,6 +45,14 @@ type Data = {
 	burst: ParticleEmitter,
 	trail: ParticleEmitter,
 	flakes: ParticleEmitter,
+	-- One big star of light for a moment: where a bolt or a punch hits, and at the muzzle.
+	stars: { hit: ParticleEmitter, spark: ParticleEmitter, muzzle: ParticleEmitter },
+	-- The joints where a nearly broken mech throws sparks, and when it does so again.
+	joints: { BasePart },
+	hurtShare: number,
+	nextSpark: number,
+	nextArc: number,
+	turn: number,
 	vent: ParticleEmitter,
 	-- On the body: where it was hit, and out of the back when it is nearly broken.
 	sparks: ParticleEmitter,
@@ -92,6 +100,8 @@ local FIRE = "rbxasset://textures/particles/fire_main.dds"
 local WHITE = Color3.new(1, 1, 1)
 local DARK = Color3.fromRGB(26, 28, 36)
 local ICE = Color3.fromRGB(170, 236, 255)
+-- Sparks of metal.
+local METAL = Color3.fromRGB(255, 124, 28)
 local HOT = ColorSequence.new({
 	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 246, 200)),
 	ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 160, 40)),
@@ -409,6 +419,32 @@ function Effects.new(model: Model): Effects
 		p.LightInfluence = 0.6
 	end)
 
+	local function star(parent: Instance, big: number, color: Color3): ParticleEmitter
+		return emitter(parent, SPARK, function(p)
+			p.Lifetime = NumberRange.new(0.1, 0.16)
+			p.Speed = NumberRange.new(0)
+			p.Rotation = NumberRange.new(0, 360)
+			p.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, big * 0.4),
+				NumberSequenceKeypoint.new(0.3, big),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+			p.Color = ColorSequence.new(WHITE, color)
+			p.LightEmission = 1
+			p.LightInfluence = 0
+			p.ZOffset = 3
+		end)
+	end
+	local stars = {
+		hit = star(hitPlace, 26, robot.glow),
+		spark = star(sparkPlace, 17, METAL),
+		muzzle = star(focus, 20, robot.glow),
+	}
+	local joints = {}
+	for _, name in { "ShoulderR", "ShoulderL", "Chest", "ShinR", "ShinL", "Backpack" } do
+		table.insert(joints, piece(name))
+	end
+
 	local function lamp(parent: Instance, range: number): PointLight
 		local light = Instance.new("PointLight")
 		-- Nearly white: pure ice blue turns the orange armour yellow.
@@ -428,14 +464,13 @@ function Effects.new(model: Model): Effects
 			Open = intake,
 			Close = intake,
 			Lock = intake,
-			Vent = intake,
 			Charge = muzzle,
-			Fire = muzzle,
-			Blast = muzzle,
 			Crash = hitPlace,
-			Snow = hitPlace,
+			Boom = chest,
 			Drill = muzzle,
 			Hit = sparkPlace,
+			HitToo = sparkPlace,
+			Sparks = sparkPlace,
 			Clang = sparkPlace,
 			Whoosh = muzzle,
 			Slash = muzzle,
@@ -446,7 +481,6 @@ function Effects.new(model: Model): Effects
 			Fortress = chest,
 			Zap = hitPlace,
 			Burn = chest,
-			Freeze = chest,
 			Off = intake,
 			On = intake,
 			Guard = chest,
@@ -455,6 +489,7 @@ function Effects.new(model: Model): Effects
 	do
 		voices[name] = Sounds.voice(name, parent)
 	end
+	voices.Fire = Sounds.voice(`Fire{robot.id}`, muzzle)
 
 	return setmetatable(
 		{
@@ -484,6 +519,12 @@ function Effects.new(model: Model): Effects
 			burst = burst,
 			trail = trail,
 			flakes = flakes,
+			stars = stars,
+			joints = joints,
+			hurtShare = 0,
+			nextSpark = 0,
+			nextArc = 0,
+			turn = 0,
 			vent = vent,
 			sparks = sparks,
 			sparkPlace = sparkPlace,
@@ -539,7 +580,7 @@ function Effects.step(self: Effects, side: string, strength: number, felt: numbe
 		Burst.puff(
 			ground + out * 2.2,
 			out * (13 * strength) + Vector3.yAxis * 3,
-			0.5 + 0.8 * strength,
+			0.4 + 0.6 * strength,
 			0.45 + 0.25 * math.random()
 		)
 	end
@@ -571,13 +612,14 @@ function Effects.fire(self: Effects, shot: Fired, body: (() -> Vector3)?)
 	self.motes.Enabled = false
 	Sounds.stop(self.voices.Charge)
 	Sounds.play(self.voices.Fire)
-	Sounds.play(self.voices.Blast)
 	Shake.hit(out.Position, 0.75, 220)
 
 	Burst.ring(out * CFrame.Angles(math.pi / 2, 0, 0), 1.5, 11, 0.42, self.robot.glow)
 	Burst.ring(out * CFrame.Angles(math.pi / 2, 0, 0) + out.LookVector * 5, 1, 6.5, 0.3, self.robot.glow)
 	self.focus.CFrame = out
 	self.blast:Emit(46)
+	self.stars.muzzle:Emit(2)
+	Burst.sparks(out.Position, out.LookVector, 14, 120, 0.35, self.feet.R.Position.Y - 1, self.robot.glow)
 
 	self.flash, self.heat = 1, 1
 	self.core.CFrame = PARKED
@@ -589,10 +631,8 @@ function Effects.fire(self: Effects, shot: Fired, body: (() -> Vector3)?)
 	self.trail.Enabled, self.streak.Enabled = true, true
 	task.delay(0.35, function()
 		self.vent.Enabled = true
-		Sounds.play(self.voices.Vent)
 		task.wait(1.1)
 		self.vent.Enabled = false
-		Sounds.stop(self.voices.Vent)
 	end)
 end
 
@@ -603,6 +643,8 @@ function Effects.hit(self: Effects, position: Vector3, way: Vector3, ground: num
 	self.hitPlace.CFrame = CFrame.new(position + Vector3.yAxis * 2)
 	local snow, glow, radius = self.robot.snow, self.robot.glow, self.robot.shot.radius
 	if ground then
+		Burst.sparks(position - way * 4, -way + Vector3.yAxis * 0.4, 26, 105, 0.9, ground, glow)
+		Burst.sparks(position - way * 4, -way + Vector3.yAxis * 0.2, 10, 80, 1, ground, METAL)
 		for _ = 1, 9 do
 			local side = Vector3.new(math.random() - 0.5, math.random() * 0.8, math.random() - 0.5) * 60
 			Burst.chunk(position - way * 5, side - way * 12, 0.3 + 0.5 * math.random(), 1, ground, glow)
@@ -611,18 +653,28 @@ function Effects.hit(self: Effects, position: Vector3, way: Vector3, ground: num
 		Burst.ring(across, 2, 17, 0.4, glow)
 		Burst.ring(CFrame.new(position.X, ground + 0.6, position.Z), 3, radius * 1.4, 0.5, glow)
 	else
-		Burst.splash(position, 1, snow)
-		Burst.mound(position, radius * 0.85, 6, snow)
+		Burst.splash(position, 0.45, snow)
+		Burst.sparks(position + Vector3.yAxis, Vector3.yAxis * 0.8, 30, 90, 1, position.Y, glow)
+		Burst.scorch(position, radius * 0.7, glow)
 		Burst.ring(CFrame.new(position + Vector3.yAxis * 0.6), 3, radius * 1.7, 0.55, glow)
 	end
 	self.burst:Emit(70)
-	self.flakes:Emit(if ground then 20 else 60)
+	self.stars.hit:Emit(3)
+	self.flakes:Emit(if ground then 12 else 28)
 	self.hitFlash = 1
 	if self.robot.shot.shock then
-		Sounds.play(self.voices.Zap)
+		for i = 0, 3 do
+			task.delay(i * 0.07, function()
+				for _ = 1, 3 do
+					local out = Vector3.new(math.random() - 0.5, math.random() * 0.7, math.random() - 0.5) * 26
+					Burst.arc(position, position + out, glow, 0.4)
+				end
+			end)
+		end
 	end
+	-- Every bolt crackles, that of the lightning most.
+	Sounds.play(self.voices.Zap, if self.robot.shot.shock then 1 else 0.45)
 	Sounds.play(self.voices.Crash)
-	Sounds.play(self.voices.Snow)
 	Shake.hit(position, 0.9, 200)
 end
 
@@ -658,7 +710,10 @@ function Effects.strike(self: Effects, root: CFrame)
 	local size = self.robot.scale
 	local place = root * Vector3.new(1.5 * size, 0.6, -18 * size)
 	self.hitPlace.CFrame = CFrame.new(place)
-	Burst.splash(place, 0.8, self.robot.snow)
+	Burst.splash(place, 0.4, self.robot.snow)
+	Burst.sparks(place, Vector3.yAxis * 0.5, 34, 100, 1, place.Y, METAL)
+	Burst.scorch(place - Vector3.yAxis * 0.5, 8 * size, METAL)
+	self.stars.hit:Emit(2)
 	Burst.ring(CFrame.new(place), 3, self.robot.punch.reach, 0.5, self.robot.glow)
 	Burst.ring(CFrame.new(place), 2, self.robot.punch.reach * 0.6, 0.7, WHITE)
 	self.hitFlash = 0.8
@@ -737,6 +792,10 @@ function Effects.release(self: Effects, root: CFrame)
 				streak.Enabled = false
 			end
 		end)
+		for _ = 1, 5 do
+			local out = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 24
+			Burst.arc(ground + Vector3.yAxis * (16 * size * math.random()), ground + out, robot.glow, 0.35)
+		end
 		Sounds.play(self.voices.Dash)
 		Shake.hit(ground, 0.5, 170)
 	else
@@ -765,12 +824,23 @@ end
 -- The body or the shield is hit at `position` and thrown along `way`.
 function Effects.hurt(self: Effects, position: Vector3, way: Vector3, strength: number, blocked: boolean, kind: string)
 	self.sparkPlace.CFrame = CFrame.lookAlong(position, -way)
-	self.sparks:Emit(math.round((if blocked then 26 else 48) * strength) + 6)
+	self.sparks:Emit(math.round((if blocked then 16 else 26) * strength) + 4)
 	self.sparkFlash = 1
 	-- A power can hit many times in a second, and has its own sound.
 	local loud = kind ~= "power" or strength > 0.45
 	local across = self.sparkPlace.CFrame * CFrame.Angles(math.pi / 2, 0, 0)
+	local floor = self.feet.R.Position.Y - 1
+	local glow = self.robot.glow
+	if loud then
+		self.stars.spark:Emit(if blocked then 1 else 2)
+	end
 	if blocked then
+		-- The energy of the shield jumps to its edges.
+		Burst.sparks(position, -way, if loud then 14 else 3, 70, 1.1, floor, glow)
+		for _ = 1, if loud then 4 else 1 do
+			local edge = across.RightVector * (math.random() - 0.5) + across.LookVector * (math.random() - 0.5)
+			Burst.arc(position, position + edge * 20, glow)
+		end
 		Burst.ring(across, 3, 12, 0.35, self.robot.glow)
 		if loud then
 			Sounds.play(self.voices.Clang)
@@ -779,7 +849,15 @@ function Effects.hurt(self: Effects, position: Vector3, way: Vector3, strength: 
 		return
 	end
 	Burst.ring(across, 1, 9 * strength, 0.3, Color3.fromRGB(255, 214, 120))
-	local floor = self.feet.R.Position.Y - 1
+	Burst.sparks(
+		position,
+		-way + Vector3.yAxis * 0.25,
+		math.round((if loud then 24 else 4) * strength) + 2,
+		90,
+		0.8,
+		floor,
+		METAL
+	)
 	for _ = 1, math.round(7 * strength) do
 		local side = Vector3.new(math.random() - 0.5, math.random() * 0.9, math.random() - 0.5) * 50
 		local size = 0.3 + 0.45 * math.random()
@@ -788,7 +866,11 @@ function Effects.hurt(self: Effects, position: Vector3, way: Vector3, strength: 
 	if kind == "wall" then
 		Sounds.play(self.voices.Slam)
 	elseif loud then
-		Sounds.play(self.voices.Hit, 0.55 + 0.45 * strength)
+		-- Two recordings in turns, or every punch is the same.
+		self.turn += 1
+		local loudness = 0.55 + 0.45 * strength
+		Sounds.play(if self.turn % 2 == 0 then self.voices.Hit else self.voices.HitToo, loudness)
+		Sounds.play(self.voices.Sparks, loudness)
 	end
 	Shake.hit(position, 0.62 * strength, 170)
 end
@@ -803,6 +885,33 @@ end
 function Effects.fall(self: Effects)
 	self.on = false
 	Sounds.play(self.voices.Off)
+	Sounds.play(self.voices.Boom)
+	-- Something inside blows up, and twice more while it goes down.
+	for i, name in { "Chest", "ShoulderL", "Backpack" } do
+		task.delay((i - 1) * 0.28, function()
+			local part = self.model:FindFirstChild(name) :: BasePart?
+			if not part then
+				return
+			end
+			local place, floor = part.Position, self.feet.R.Position.Y - 1
+			self.sparkPlace.CFrame = CFrame.new(place)
+			self.sparkFlash = 1
+			self.stars.spark:Emit(4)
+			Burst.sparks(place, Vector3.yAxis * 0.6, if i == 1 then 40 else 18, 100, 1, floor, METAL)
+			if i == 1 then
+				Burst.ring(CFrame.new(place), 3, 20, 0.4, METAL)
+				Shake.hit(place, 0.8, 190)
+			end
+			for _ = 1, 5 do
+				local out = Vector3.new(math.random() - 0.5, math.random() * 0.8, math.random() - 0.5)
+				Burst.puff(place + out * 3, out * 40, 2.2 + 1.6 * math.random(), 0.9 + 0.5 * math.random(), DARK)
+			end
+			for _ = 1, 4 do
+				local out = Vector3.new(math.random() - 0.5, math.random() - 0.3, math.random() - 0.5)
+				Burst.arc(place, place + out * 18, self.robot.glow)
+			end
+		end)
+	end
 end
 
 -- The knees hit the ground at `place`.
@@ -824,6 +933,7 @@ end
 
 -- `health` 0 to 1: a mech that is nearly broken smokes.
 function Effects.wounds(self: Effects, health: number)
+	self.hurtShare = if health < Fight.HURT then 1 - health / Fight.HURT else 0
 	self.smoke.Enabled = health < Fight.HURT
 	self.smoke.Rate = 7 + 20 * math.max(1 - health / Fight.HURT, 0)
 end
@@ -864,9 +974,6 @@ local function updatePower(self: Effects, dt: number, now: number, root: CFrame)
 	end
 
 	local frozen = now < (model:GetAttribute("ChillUntil") :: number)
-	if frozen and not self.mist.Enabled then
-		Sounds.play(self.voices.Freeze)
-	end
 	self.mist.Enabled = frozen
 	self.cold += ((if frozen then 1 else 0) - self.cold) * ease
 
@@ -884,6 +991,38 @@ local function updatePower(self: Effects, dt: number, now: number, root: CFrame)
 	end
 end
 
+-- Electricity on the mech itself: around the ball in front of the muzzle, around the reactor when the power gathers, and out
+-- of broken joints.
+local function crackle(self: Effects, charge: number)
+	local now = os.clock()
+	local function around(center: Vector3, radius: number)
+		local out = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).Unit
+		Burst.arc(center + out * radius, center + out * radius * 0.2, self.robot.glow, 0.22)
+	end
+	if now >= self.nextArc and (charge > 0.25 or self.gathering) then
+		self.nextArc = now + 0.06
+		if charge > 0.25 then
+			around(self.core.Position, self.robot.scale * (2.5 + 4 * charge))
+		else
+			around(self.aura.Position, self.robot.scale * 10)
+		end
+	end
+	if self.on and self.hurtShare > 0 and now >= self.nextSpark then
+		-- The nearer to the end, the more often.
+		self.nextSpark = now + (0.25 + 0.9 * math.random()) * (1.5 - self.hurtShare)
+		local joint = self.joints[math.random(#self.joints)]
+		local side = Vector3.new(math.random() - 0.5, math.random() * 0.5, math.random() - 0.5)
+		local place = joint.Position + side * joint.Size
+		Burst.sparks(place, side.Unit, 7, 45, 0.7, self.feet.R.Position.Y - 1, METAL)
+		Burst.arc(
+			place,
+			joint.Position + Vector3.new(side.Z, -side.Y, side.X) * joint.Size * 1.3,
+			self.robot.glow,
+			0.25
+		)
+	end
+end
+
 -- Every frame. `charge` is 0 to 1 while the cannon fills up; the mech stands on `root`.
 function Effects.update(
 	self: Effects,
@@ -895,6 +1034,7 @@ function Effects.update(
 	root: CFrame
 )
 	updatePower(self, dt, now, root)
+	crackle(self, charge)
 	if guard ~= self.guarding then
 		self.guarding = guard
 		if guard then

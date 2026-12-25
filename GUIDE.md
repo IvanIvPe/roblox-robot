@@ -32,8 +32,8 @@ Read this before searching the code.
 | `src/shared/Mech/Fight.luau` | **The rules that are the same for all robots**: who is hit, shield and energy, stun, push, slow, fire |
 | `src/shared/Mech/Helm.luau` | On the driver's client: what the driver wants now. `Drive` and `Puppet` write and read it |
 | `src/shared/Mech/Puppet.luau` | Client: runs Pilot and Motion for one model, sets the joints every frame, tells Effects what happens |
-| `src/shared/Mech/Effects.luau` | Client: what one mech does around itself (light, bolt, sparks, dust, smoke), with sound and shaking |
-| `src/shared/Mech/Burst.luau` | Client: flying lumps and rings from a fixed number of parts that are used again |
+| `src/shared/Mech/Effects.luau` | Client: what one mech does around itself (light, bolt, sparks, electricity, dust, smoke, blowing up), with sound and shaking |
+| `src/shared/Mech/Burst.luau` | Client: dust, lumps, rings, sparks that bounce, arcs of electricity and burnt places, from a fixed number of parts that are used again |
 | `src/shared/Mech/Sounds.luau` | All sounds in one list: id, start, volume, speed; the listener with the limiter |
 | `src/shared/Mech/Shake.luau` | Client: camera shake; off when the player has reduced motion switched on |
 | `src/shared/Mech/Templates.luau` | Small meshes made once on the server: core and bolt of the shot, lumps, ring |
@@ -278,6 +278,8 @@ hangar use clones, so choosing a robot takes no time.
    After a change in Robots, Fight, Fighter or Brain also `print(require(game.ServerScriptService.MechServer:Clone().Balance)(300))`, 9 s; with a level
    as the second argument, `(30, "Hard")`, it measures that level against Normal. After a change in Match: `require(... .MatchCheck)()`, after one in Points, Paints or Save `require(... .ProgressCheck)()`.
 
+   `Sounds`: every robot has its own shot (`Fire<id>`). Taken out on 2026-12-25 as needless, don't bring them back: steam after a shot, snow and avalanche, a
+   second bang in every shot, crackling ice, the groan of the audience, single plates, covers that come up, ticking points. Steps and audience are quieter.
 6. Sound: wire an `AudioAnalyzer` to `MechListener` on the camera, one to its limiter, and read `PeakLevel`. In a fight the listener reaches 2
    to 3.5 and the limiter gives 0.89. How long the silence at the start of a sound is, and how loud it gets, `AudioPlayer:GetWaveformAsync` says, also in
    Edit. A playing `AudioPlayer` proves nothing: ours all played while nobody could hear them.

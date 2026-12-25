@@ -1,6 +1,6 @@
 --!strict
--- Snow (or whatever another mech throws, by its colour) that flies on this client: puffs, chunks, rings of light and mounds left on the ground. Everything comes from a
--- fixed number of parts that are used again; when all are busy, the oldest one is taken.
+-- What flies on this client: puffs of dust, chunks, rings of light, glowing sparks that bounce, arcs of electricity, and burnt
+-- places on the ground. Everything comes from a fixed number of parts that are used again; when all are busy, the oldest is taken.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -28,11 +28,18 @@ type Body = {
 	from: number,
 	to: number,
 	kind: string,
+	-- How far a spark or a burnt place has cooled down.
+	stage: number,
 }
 
-local COUNTS = { Snowball = 80, Chunk = 48, Ring = 12, Mound = 4 }
+local COUNTS = { Snowball = 80, Chunk = 48, Ring = 12, Scorch = 6 }
+-- These need no mesh.
+local PLAIN = { Spark = 110, Arc = 48 }
+local HOT, COLD = Color3.fromRGB(255, 246, 214), Color3.fromRGB(16, 17, 24)
 local WHITE = Color3.new(1, 1, 1)
 local ICE = Color3.fromRGB(40, 178, 224)
+-- What feet and falls kick up from a metal floor.
+local DUST = Color3.fromRGB(98, 106, 138)
 local PARKED = CFrame.new(0, 20000, 0)
 
 local pools: { [string]: { Body } } = {}
@@ -76,10 +83,41 @@ local function update(dt: number)
 				for _, part in body.parts do
 					part.Transparency = smooth((t - 0.25) / 0.75)
 				end
-			elseif kind == "Mound" then
-				-- Falls into place, stays, melts away.
-				local radius = body.to * outCubic(math.min(body.age / 0.35, 1)) * (1 - smooth((t - 0.75) / 0.25))
-				size = Vector3.new(radius, math.sqrt(radius) * 3, radius)
+			elseif kind == "Scorch" then
+				-- Glows, goes dark, fades away.
+				local radius = body.to * outCubic(math.min(body.age / 0.12, 1))
+				size = Vector3.new(radius, 1, radius)
+				local stage = math.min(math.floor(t * 40), 40)
+				if stage ~= body.stage then
+					body.stage = stage
+					local cold = smooth(t / 0.35)
+					for _, part in body.parts do
+						part.Color = body.color:Lerp(COLD, cold)
+						part.Transparency = 0.1 + 0.45 * cold + 0.45 * smooth((t - 0.5) / 0.5)
+					end
+				end
+			elseif kind == "Arc" then
+				local width = body.from * (1 - t) * (0.6 + 0.8 * math.random())
+				size = Vector3.new(width, width, body.to)
+			elseif kind == "Spark" then
+				body.velocity = body.velocity * math.exp(-body.drag * dt) - Vector3.yAxis * (body.gravity * dt)
+				local position = body.frame.Position + body.velocity * dt
+				if position.Y < body.floor and body.velocity.Y < 0 then
+					position = Vector3.new(position.X, body.floor, position.Z)
+					body.velocity *= Vector3.new(0.6, -0.45, 0.6)
+				end
+				local speed = body.velocity.Magnitude
+				body.frame = if speed > 0.1
+					then CFrame.lookAlong(position, body.velocity)
+					else body.frame.Rotation + position
+				local width = body.from * (1 - smooth((t - 0.5) / 0.5))
+				-- As long as the way it flies in a moment.
+				size = Vector3.new(width, width, math.max(speed * 0.05, 0.4) * (1 - 0.6 * t))
+				local stage = if t < 0.18 then 0 elseif t < 0.7 then 1 else 2
+				if stage ~= body.stage then
+					body.stage = stage
+					body.parts[1].Color = if stage == 1 then body.color else body.color:Lerp(COLD, 0.45)
+				end
 			else
 				body.velocity = body.velocity * math.exp(-body.drag * dt) - Vector3.yAxis * (body.gravity * dt)
 				local position = body.frame.Position + body.velocity * dt
@@ -148,6 +186,40 @@ function Burst.prepare()
 				from = 0,
 				to = 1,
 				kind = kind,
+				stage = 0,
+			}
+		end
+		pools[kind] = pool
+	end
+	for kind, count in PLAIN do
+		local pool: { Body } = {}
+		for i = 1, count do
+			local part = Instance.new("Part")
+			part.Anchored = true
+			part.CanCollide, part.CanTouch, part.CanQuery = false, false, false
+			part.CastShadow = false
+			part.Material = Enum.Material.Neon
+			part.Size = Vector3.one * 0.1
+			part.CFrame = PARKED
+			part.Parent = home
+			pool[i] = {
+				parts = { part },
+				sizes = { Vector3.one },
+				colored = {},
+				color = WHITE,
+				busy = false,
+				age = 0,
+				life = 1,
+				frame = PARKED,
+				velocity = Vector3.zero,
+				spin = Vector3.zero,
+				drag = 0,
+				gravity = 0,
+				floor = -math.huge,
+				from = 0,
+				to = 1,
+				kind = kind,
+				stage = 0,
 			}
 		end
 		pools[kind] = pool
@@ -189,9 +261,9 @@ local function anyTurn(): CFrame
 	return CFrame.Angles(math.random() * 6.3, math.random() * 6.3, math.random() * 6.3)
 end
 
--- A soft ball of snow that swells, slows down and shrinks away. `color` is multiplied with the white of the snow.
+-- A soft ball of snow that swells, slows down and shrinks away. `color` is multiplied with white; without one it is dust.
 function Burst.puff(position: Vector3, velocity: Vector3, radius: number, life: number, color: Color3?)
-	local body = take("Snowball", color or WHITE)
+	local body = take("Snowball", color or DUST)
 	if body then
 		-- Turns only around the vertical, so that the painted light stays on top.
 		body.frame = CFrame.Angles(0, math.random() * 6.3, 0) + position
@@ -222,11 +294,63 @@ function Burst.ring(frame: CFrame, from: number, to: number, life: number, color
 	end
 end
 
-function Burst.mound(position: Vector3, radius: number, life: number, color: Color3?)
-	local body = take("Mound", color or WHITE)
+-- Glowing sparks that fly along `way`, spread by `spread` (0 straight, 1 half a ball, more to all sides), and bounce on `floor`.
+function Burst.sparks(
+	position: Vector3,
+	way: Vector3,
+	count: number,
+	speed: number,
+	spread: number,
+	floor: number,
+	color: Color3
+)
+	for _ = 1, count do
+		local body = take("Spark", color)
+		if body then
+			local side = Vector3.new(between(-1, 1), between(-1, 1), between(-1, 1)) * spread
+			local out = way + side
+			out = if out.Magnitude > 0.05 then out.Unit else Vector3.yAxis
+			body.velocity = out * speed * between(0.3, 1)
+			body.frame = CFrame.lookAlong(position, body.velocity)
+			body.drag, body.gravity, body.floor = 1.1, 85, floor + 0.15
+			body.from, body.life = between(0.08, 0.19), between(0.35, 0.95)
+			body.stage = 0
+			body.parts[1].Color = HOT
+		end
+	end
+end
+
+-- Electricity that jumps from one place to the other.
+function Burst.arc(from: Vector3, to: Vector3, color: Color3, width: number?)
+	local line = to - from
+	local pieces = math.clamp(math.round(line.Magnitude / 2.2), 2, 7)
+	local wild = line.Magnitude / pieces * 0.55
+	local last, life = from, between(0.07, 0.16)
+	for i = 1, pieces do
+		local place = from + line * (i / pieces)
+		if i < pieces then
+			place += Vector3.new(between(-1, 1), between(-1, 1), between(-1, 1)) * wild
+		end
+		local body = take("Arc", color)
+		if body then
+			body.parts[1].Color = color:Lerp(WHITE, 0.55)
+			body.frame = CFrame.lookAt((last + place) / 2, place + Vector3.new(0, 0, 0.001))
+			body.from, body.to, body.life = width or 0.3, (place - last).Magnitude + 0.1, life
+		end
+		last = place
+	end
+end
+
+local burnt = 0
+-- A burnt place on the ground that glows and cools down.
+function Burst.scorch(position: Vector3, radius: number, color: Color3)
+	local body = take("Scorch", color)
 	if body then
-		body.frame = CFrame.new(position) * CFrame.Angles(0, math.random() * 6.3, 0)
-		body.to, body.life = radius, life
+		-- Never two at the same height, or they flicker.
+		burnt = (burnt + 1) % COUNTS.Scorch
+		body.frame = CFrame.new(position + Vector3.yAxis * (0.08 + 0.02 * burnt))
+			* CFrame.Angles(0, math.random() * 6.3, 0)
+		body.to, body.life, body.stage = radius, 5, -1
 	end
 end
 
