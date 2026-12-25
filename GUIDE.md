@@ -67,6 +67,7 @@ Read this before searching the code.
 | `src/client/Mine.luau` | The own save as the server said it last, for everything on the screen that needs it |
 | `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Buttons` (buttons, keys, gamepad), `Keys` (what the keys are called), `Lesson` (the training on the screen, and the way to the first paint), `Drive` (camera, crosshair and the wishes of the driver), `Watch` (the camera of a player who watches), `Letters` (text whose letters shake) |
 | `src/client/Arena/` | The arena comes alive: `Story` (tells the others what happens in the fight), `Covers` (plates fly off), `Crowd` (audience and lights), `Screens`, `Board` (what the leaderboards show), `Noise` (the audience and the horn), `View` (the camera of a player on foot stays inside) |
+| `publish/` | For the page of the game: icon, thumbnails, and `OBJAVA.md` with name, description, the owner's steps. The film is `captures/promo-video.mp4` (not in git) |
 
 ## How it works
 
