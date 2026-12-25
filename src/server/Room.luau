@@ -503,6 +503,9 @@ function Room.helm(self: Room, player: Player, sent: number, move: Vector3, aim:
 	end
 end
 
+-- Never waits for a shot that is charging: by then the driver has long looked elsewhere.
+local AT_ONCE = { Boost = true }
+
 type Action = (self: Room, fighter: Fighter.Fighter, player: Player, wish: unknown) -> ()
 local actions: { [string]: Action } = {}
 
@@ -527,6 +530,10 @@ function actions.Power(_, fighter, _, wish)
 	fighter:special()
 end
 
+function actions.Boost(_, fighter, _, wish)
+	fighter:dodge(wish)
+end
+
 function actions.Skip(self, _, player)
 	graduate(self, player, true)
 end
@@ -539,6 +546,11 @@ function Room.command(self: Room, player: Player, name: string, wish: unknown)
 	end
 	place.active = Clock.now()
 	local fighter = place.fighter
+	if AT_ONCE[name] then
+		act(self, fighter, player, wish)
+		fighter:publish()
+		return
+	end
 	fighter:after(function()
 		-- It may have waited for the shot, and the mech is gone or somebody has got out.
 		if place.fighter == fighter and placeOf(self, player) == place then

@@ -25,6 +25,8 @@ export type Input = {
 	-- Seconds into a punch and into the special power, nil without one.
 	punch: number?,
 	power: number?,
+	-- Where a boost goes (flat, 1 long) while its jets burn.
+	boost: Vector3?,
 	guard: boolean?,
 	down: boolean?,
 	cheer: boolean?,
@@ -40,7 +42,7 @@ type Foot = {
 	from: CFrame,
 	-- 0 to 1 while the foot is in the air, nil on the ground.
 	swing: number?,
-	-- Where it is seen from the mech, while it flies in a dash.
+	-- Where it is seen from the mech, while it flies in a dash or a boost.
 	glide: CFrame?,
 }
 type Spring = { value: number, speed: number }
@@ -91,6 +93,9 @@ type Data = {
 	cheer: Spring,
 	flinch: Spring,
 	roll: Spring,
+	-- How far it leans into a boost: to the right and back.
+	bank: Spring,
+	tip: Spring,
 	-- 0 standing, 1 on its knees.
 	kneel: number,
 	-- The speed that the feet expect: a hit changes the real one at once, a foot in the air can't follow that.
@@ -140,12 +145,17 @@ local BEND = {
 	dash = { gather = -0.12, burst = -0.42, crouch = 2.4, head = 0.35 },
 	fortress = { gather = -0.12, burst = 0.1, crouch = 1.2, head = 0.05 },
 }
+-- How far the trunk leans to the side and to the front in a boost.
+local BANK, TIP = 0.55, 0.3
 -- A foot in a dash, and the most speed that the feet reckon with.
 local GLIDE = {
 	R = CFrame.new(0, 1.6, 4.6) * CFrame.Angles(-0.7, 0, 0),
 	L = CFrame.new(0, 1.3, -1.5) * CFrame.Angles(-0.25, 0, 0),
 }
 local DASH_SHARE, DASH_AIR = 30, 0.3
+-- A foot in a boost: how high, how far it stays behind the body, the first one less than the other, and how far the toes hang.
+local BOOST_LIFT, BOOST_BEHIND, BOOST_FIRST, BOOST_TOES = 1.5, 3.6, 0.25, 0.45
+local BOOST_SHARE = 17
 local FEET_FASTEST = 18
 -- On its knees: height of the hips, feet back and up, toes down.
 local KNEEL_HIPS = 8.1 / 16.4
@@ -264,6 +274,8 @@ function Motion.new(rig: Rig.Rig, root: CFrame, robot: Robots.Robot): Motion
 			cheer = spring(0),
 			flinch = spring(0),
 			roll = spring(0),
+			bank = spring(0),
+			tip = spring(0),
 			kneel = 0,
 			expected = Vector3.zero,
 			fell = false,
@@ -337,17 +349,31 @@ local function kneel(self: Motion, dt: number, input: Input): boolean
 	return true
 end
 
--- In a dash the feet leave the ground and fly with the body. Returns whether they do.
+-- Where a foot flies in a boost that goes along `way`, seen from the mech.
+local function trailing(side: string, way: Vector3): CFrame
+	local right = if side == "R" then 1 else -1
+	-- To the side the foot on that side goes first, straight on or back the left one.
+	local first = math.clamp(0.5 + 0.5 * right * way.X - 0.3 * right * math.abs(way.Z), 0, 1)
+	local behind = -way * (BOOST_BEHIND * (1 + (BOOST_FIRST - 1) * first))
+	return CFrame.new(behind.X, BOOST_LIFT + 0.8 * first, behind.Z)
+		* CFrame.Angles(BOOST_TOES * way.Z, 0, -0.6 * BOOST_TOES * way.X)
+end
+
+-- In a dash or a boost the feet leave the ground and fly with the body. Returns whether they do.
 local function glide(self: Motion, dt: number, input: Input): boolean
 	local rules = self.robot.power
 	local dashes = rules.kind == "dash"
 		and input.power ~= nil
 		and input.power >= rules.release
 		and input.power < rules.till
+	local boost = if input.boost then input.root:VectorToObjectSpace(input.boost) else nil
 	for side, foot in self.feet do
-		if dashes then
+		if dashes or boost then
 			local from = foot.glide or input.root:ToObjectSpace(foot.now)
-			local place = from:Lerp(foot.home * GLIDE[side], 1 - math.exp(-dt * DASH_SHARE))
+			local goal = if boost and not dashes
+				then CFrame.new(trailing(side, boost).Position) * foot.home * trailing(side, boost).Rotation
+				else foot.home * GLIDE[side]
+			local place = from:Lerp(goal, 1 - math.exp(-dt * (if dashes then DASH_SHARE else BOOST_SHARE)))
 			foot.glide, foot.swing = place, nil
 			foot.now = input.root * place
 		elseif foot.glide then
@@ -357,7 +383,7 @@ local function glide(self: Motion, dt: number, input: Input): boolean
 			self.air, self.down = DASH_AIR, QUICK_DOWN
 		end
 	end
-	return dashes
+	return dashes or boost ~= nil
 end
 
 local function stepFeet(self: Motion, dt: number, input: Input)
@@ -754,7 +780,11 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 	local shield = pull(self.shield, if input.guard then 1 else 0, 3, 0.85, dt)
 	local cheer = pull(self.cheer, if input.cheer then 1 else 0, 1.1, 0.8, dt)
 	local flinch = pull(self.flinch, 0, 1.9, 0.5, dt)
-	local roll = pull(self.roll, 0, 1.7, 0.45, dt)
+	local leans = if input.boost then input.root:VectorToObjectSpace(input.boost) else Vector3.zero
+	local bank = pull(self.bank, leans.X, 3.4, 0.7, dt)
+	local tip = pull(self.tip, leans.Z, 3.4, 0.7, dt)
+	local jets = math.min(math.sqrt(bank * bank + tip * tip), 1.2)
+	local roll = pull(self.roll, 0, 1.7, 0.45, dt) - BANK * bank
 	local knees = smooth(self.kneel)
 
 	local root = input.root
@@ -763,7 +793,7 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 		pull(self.moving, if input.velocity.Magnitude > 0.3 or math.abs(input.turn) > rad(4) then 1 else 0, 1.2, 1, dt)
 	local aiming = part(0.3, 0.85)
 	local calm = 1
-		- math.clamp(math.max(walking, aiming, wind, strike, windL, strikeL, gather, burst, shield, knees), 0, 1)
+		- math.clamp(math.max(walking, aiming, wind, strike, windL, strikeL, gather, burst, shield, knees, jets), 0, 1)
 	local breath = math.sin(time * 2 * math.pi / 3.8)
 
 	-- The weight goes over the foot that stands.
@@ -795,7 +825,8 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 			+ 0.06 * cheer
 			+ style.bend * (wind + windL - 1.8 * strike - strikeL)
 			+ bend.gather * gather
-			+ bend.burst * burst,
+			+ bend.burst * burst
+			+ TIP * tip,
 		1.8,
 		0.4,
 		dt
@@ -813,6 +844,7 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 		- 0.6 * strikeL
 		- 1.6 * gather
 		- bend.crouch * burst
+		- 1.3 * jets
 		+ 0.1 * breath * (1 - 0.7 * math.max(walking, aiming))
 		+ dip
 	local tilt = (onRight - 0.5) * 0.07 * walking + 0.3 * roll
@@ -972,6 +1004,7 @@ function Motion.step(self: Motion, dt: number, input: Input): Pose
 		+ 0.6 * math.max(strike, strikeL)
 		+ 0.8 * cheer
 		+ burst
+		+ 0.7 * jets
 		- 0.7 * knees
 	for i, by in { 9, 1, -11 } do
 		local flutter = 0.018 * math.sin(time * 1.65 + i * 0.8) - dip * 0.05

@@ -3,6 +3,7 @@
 -- of the driver sent to the server.
 
 local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -18,11 +19,13 @@ local TAG = (require(Mech) :: any).TAG
 local Mine = require(script.Parent:WaitForChild("Mine"))
 local remote = ReplicatedStorage:WaitForChild("MechHelm") :: UnreliableRemoteEvent
 local viewRemote = ReplicatedStorage:WaitForChild("MechView") :: RemoteEvent
+local commandRemote = ReplicatedStorage:WaitForChild("MechCommand") :: RemoteEvent
 
 local player = Players.LocalPlayer
 local ICE, ORANGE = Color3.fromRGB(150, 230, 255), Color3.fromRGB(255, 150, 60)
-local RED = Color3.fromRGB(255, 60, 50)
+local RED, EMPTY = Color3.fromRGB(255, 60, 50), Color3.fromRGB(110, 122, 150)
 
+local FLAT = Vector3.new(1, 0, 1)
 local SEND_EVERY = 1 / 20
 local FARTHEST = 1000
 -- The point the camera turns around: over the head and past the right shoulder, so that the mech does not hide the target.
@@ -37,6 +40,10 @@ local EYES_UP, EYES_FRONT, INSIDE_ZOOM, INSIDE_LOOK = 2.1, 4, 0.5, -3
 -- How much of the nodding of the head the camera takes over, or the picture would shake with every step, and how quickly it
 -- gets used to a new place of the head. When the mech falls the camera falls with it.
 local NODS, SETTLES, FALLS = 0.3, 2.5, 9
+-- A boost pressed a little too early still counts for so many seconds. While it lasts, the camera sees this much wider.
+local EARLY, WIDER = 0.25, 9
+-- The dots under the crosshair, one for each boost: size, distance to each other and from the middle.
+local PIP, PIP_STEP, PIP_DOWN = 7, 12, 30
 -- The eyes stay this far from the middle of another mech (times its size), or they would end up inside its body.
 local APART = 14
 
@@ -70,6 +77,10 @@ local function dot(size: number, filled: boolean): (Frame, UIStroke)
 end
 local ring, ringLine = dot(34, false)
 local center = dot(6, true)
+local pips: { Frame } = {}
+for i = 1, 3 do
+	pips[i] = dot(PIP, true)
+end
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local camera = workspace.CurrentCamera
@@ -94,6 +105,12 @@ local function look(frame: CFrame, up: number)
 	local _, yaw = frame:ToOrientation()
 	camera.CFrame = CFrame.new(camera.CFrame.Position) * CFrame.fromOrientation(math.rad(up), yaw, 0)
 end
+
+-- When a boost was asked for.
+local askedAt = -math.huge
+Helm.boost.Event:Connect(function()
+	askedAt = os.clock()
+end)
 
 local sinceSent = 0
 local sentGuard = false
@@ -125,7 +142,7 @@ local function eyes(dt: number): Vector3
 	local eye = Helm.root * new:Lerp(at, NODS) + up + front
 	for model, pilot in Puppet.mechs do
 		if model ~= Helm.model then
-			local away = (eye - pilot.position) * Vector3.new(1, 0, 1)
+			local away = (eye - pilot.position) * FLAT
 			local least = APART * pilot.robot.scale
 			if away.Magnitude < least and away.Magnitude > 0.1 then
 				eye += away.Unit * (least - away.Magnitude)
@@ -157,7 +174,14 @@ end
 local function steer(dt: number)
 	local humanoid = humanoidOf()
 	-- Keys, thumbstick or gamepad, already turned the way the camera looks.
-	Helm.move = if humanoid and not Helm.held() then humanoid.MoveDirection * Vector3.new(1, 0, 1) else Vector3.zero
+	Helm.move = if humanoid and not Helm.held() then humanoid.MoveDirection * FLAT else Vector3.zero
+	if Helm.mayBoost and os.clock() - askedAt < EARLY then
+		askedAt, Helm.mayBoost = -math.huge, false
+		-- Without a direction it goes back from what the driver looks at, wherever the mech looks.
+		local way = Fight.boostWay(Helm.move, CFrame.lookAlong(Vector3.zero, camera.CFrame.LookVector * FLAT))
+		Helm.way = way
+		commandRemote:FireServer("Boost", way)
+	end
 	focus.CFrame = CFrame.new(
 		if Helm.cockpit
 			then eyes(dt)
@@ -171,13 +195,18 @@ end
 -- After the camera has moved.
 local function aim(dt: number)
 	UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-	if Helm.cockpit and not Helm.choosing then
-		camera.FieldOfView = Cabins.VIEW
+	if not Helm.choosing then
+		local wider = if GuiService.ReducedMotionEnabled then 0 else WIDER * Helm.rush ^ 2
+		camera.FieldOfView = (if Helm.cockpit then Cabins.VIEW else OUTSIDE_VIEW) + wider
 	end
 
 	local params = RaycastParams.new()
 	params.FilterDescendantsInstances = Helm.people()
-	local from, way = camera.CFrame.Position, camera.CFrame.LookVector
+	local way = camera.CFrame.LookVector
+	-- From where the mech is, not from the camera: with its back at the wall the camera is behind that wall, and a mech
+	-- that aims at it turns around.
+	local from = camera.CFrame.Position
+	from += way * math.max((focus.Position - from):Dot(way), 0)
 	local hit = workspace:Raycast(from, way * FARTHEST, params)
 	Helm.aim = if hit then hit.Position else from + way * FARTHEST
 	-- On the body of another mech: the ground it stands on, not the ground far behind it.
@@ -195,6 +224,17 @@ local function aim(dt: number)
 	center.BackgroundColor3 = ringLine.Color
 	local wide = if Helm.ready then 26 else 34
 	ring.Size = ring.Size:Lerp(UDim2.fromOffset(wide, wide), 1 - math.exp(-14 * dt))
+
+	local count = if Helm.model then Robots.of(Helm.model).boost.count else 0
+	for i, pip in pips do
+		local loaded = math.clamp(Helm.boosts - i + 1, 0, 1)
+		pip.Visible = i <= count
+		pip.Position = UDim2.new(0.5, (i - (count + 1) / 2) * PIP_STEP, 0.5, PIP_DOWN)
+		pip.BackgroundColor3 = if loaded > 0.999 then ICE else EMPTY
+		-- The one that loads grows.
+		local across = PIP * (if loaded > 0.999 then 1 else 0.45 + 0.4 * loaded)
+		pip.Size = UDim2.fromOffset(across, across)
+	end
 
 	sinceSent += dt
 	-- A shield must not wait for its turn.
@@ -235,6 +275,7 @@ local function start(model: Model)
 	end
 	Helm.model = model
 	Helm.move, Helm.aim, Helm.ready, Helm.guard = Vector3.zero, nil, false, false
+	Helm.way, Helm.mayBoost, Helm.rush = nil, false, 0
 	Helm.root = model:GetAttribute("Root") :: CFrame
 	size = Robots.of(model).scale
 	focus.Parent = workspace

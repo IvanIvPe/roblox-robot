@@ -22,6 +22,7 @@ local INK, SNOW = Color3.fromRGB(13, 17, 34), Color3.fromRGB(240, 247, 255)
 local GHOST, EMPTY = Color3.fromRGB(255, 236, 190), Color3.fromRGB(255, 70, 60)
 local FROST, FIRE = Color3.fromRGB(150, 230, 255), Color3.fromRGB(255, 150, 60)
 local WIDTH, MIDDLE = 300, 64
+local PIP_STEP = 27
 -- Seconds from the knockout until the winner is named.
 local NAMED = 2.2
 local GOLD = Color3.fromRGB(255, 208, 70)
@@ -113,6 +114,8 @@ type Side = {
 	bar: Frame,
 	ghost: Frame,
 	energy: Frame,
+	-- One for each boost it can have, beside the energy.
+	boosts: { Frame },
 	-- The name of its power, bright when it is ready, over a bar that fills up; and what hits left on it.
 	special: TextLabel,
 	cooldown: Frame,
@@ -175,12 +178,21 @@ local function side(way: number): Side
 	shine.Rotation = 90
 	shine.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(165, 165, 185))
 	shine.Parent = bar
+	local boosts = {}
+	for i = 1, 3 do
+		local pip = box(46, 6, 0)
+		pip.AnchorPoint = Vector2.new(1 - anchor, 0)
+		pip.Position = UDim2.new(1 - anchor, -way * (i - 1) * PIP_STEP, 0, 46)
+		pip.Size = UDim2.fromOffset(PIP_STEP - 8, 6)
+		boosts[i] = fill(pip, SNOW)
+	end
 	return {
 		model = nil,
 		name = name,
 		bar = bar,
 		ghost = ghost,
 		energy = fill(box(46, 6, 90), SNOW),
+		boosts = boosts,
 		special = special,
 		cooldown = fill(box(57, 4, 150), SNOW),
 		state = state,
@@ -231,6 +243,10 @@ local function show(place: Side, model: Instance)
 	place.energy.BackgroundColor3 = SNOW
 	place.special.Text = string.upper(robot.power.name)
 	place.cooldown.BackgroundColor3 = robot.glow
+	for i, pip in place.boosts do
+		(pip.Parent :: Frame).Visible = i <= robot.boost.count
+		pip.BackgroundColor3 = robot.bar
+	end
 	place.health, place.late, place.power = 1, 1, 1
 end
 
@@ -385,6 +401,14 @@ local function update(dt: number)
 			place.energy.BackgroundColor3 = if energy * Fight.ENERGY <= Fight.ENERGY_LEAST then EMPTY else SNOW
 
 			local robot = Robots.of(model)
+			local boosts = if model == Helm.model
+				then Helm.boosts
+				else Fight.boosts(robot, number(model, "BoostFull"), now)
+			for i, pip in place.boosts do
+				local loaded = math.clamp(boosts - i + 1, 0, 1)
+				pip.Size = UDim2.fromScale(loaded, 1)
+				pip.BackgroundTransparency = if loaded > 0.999 then 0 else 0.55
+			end
 			local wait = math.max(number(model, "PowerAt") - now, 0)
 			place.cooldown.Size = UDim2.fromScale(1 - math.min(wait / robot.power.cooldown, 1), 1)
 			place.special.TextTransparency = if wait > 0 then 0.55 else 0

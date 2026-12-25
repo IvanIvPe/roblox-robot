@@ -72,6 +72,15 @@ export type Power = {
 	lasts: number?,
 	takes: number?,
 }
+-- A quick jump on the thrusters to any side, to get out of the way or near the enemy.
+export type Boost = {
+	-- How many are ready at most, and the seconds until one is loaded again.
+	count: number,
+	reload: number,
+	-- How far one goes, and how long that takes.
+	distance: number,
+	time: number,
+}
 export type Robot = {
 	id: string,
 	name: string,
@@ -99,6 +108,7 @@ export type Robot = {
 	reactor: Vector3,
 	-- How much higher than the first robot it kneels, because of thick knees and a wide weapon.
 	kneel: number,
+	boost: Boost,
 	punch: Punch,
 	shot: Shot,
 	shield: Shield,
@@ -125,6 +135,7 @@ local Frost: Robot = {
 	muzzle = v3(11.1, 20, -20.5),
 	reactor = v3(0, 4.4, -4),
 	kneel = 0,
+	boost = { count = 2, reload = 4, distance = 22, time = 0.34 },
 	punch = {
 		style = "thrust",
 		name = "Drill Thrust",
@@ -178,12 +189,13 @@ local Magma: Robot = {
 	speed = 2,
 	armor = 3,
 	scale = 1.06,
-	health = 106,
+	health = 105,
 	pace = 0.84,
 	opening = 0.95,
 	muzzle = v3(12.8, 19.7, -20.8),
 	reactor = v3(0, 4.45, -4.7),
 	kneel = 0,
+	boost = { count = 2, reload = 5, distance = 19, time = 0.4 },
 	punch = {
 		style = "hook",
 		name = "Lava Hook",
@@ -238,12 +250,13 @@ local Volt: Robot = {
 	speed = 5,
 	armor = 1,
 	scale = 0.95,
-	health = 92,
+	health = 90,
 	pace = 1.35,
 	opening = 1.35,
 	muzzle = v3(9.3, 22, -21.1),
 	reactor = v3(0, 4, -3.4),
 	kneel = 0,
+	boost = { count = 3, reload = 3, distance = 24, time = 0.28 },
 	punch = {
 		style = "slash",
 		name = "Twin Cut",
@@ -278,7 +291,7 @@ local Volt: Robot = {
 		length = 0.9,
 		reach = 25,
 		arc = 70,
-		damage = 16,
+		damage = 14,
 		hits = 1,
 		push = 22,
 		stun = 0.6,
@@ -297,12 +310,13 @@ local Colossus: Robot = {
 	speed = 1,
 	armor = 5,
 	scale = 1.16,
-	health = 120,
+	health = 134,
 	pace = 0.7,
 	opening = 0.85,
 	muzzle = v3(13.3, 19.05, -19.2),
 	reactor = v3(0, 4.75, -5.6),
 	kneel = 1.5,
+	boost = { count = 1, reload = 5, distance = 20, time = 0.5 },
 	punch = {
 		style = "smash",
 		name = "Quake Hammer",

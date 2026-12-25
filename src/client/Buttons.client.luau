@@ -212,12 +212,17 @@ local function glow()
 end
 
 -- Counts down on the button of the power, with letters that shake.
+local canBoost = true
 local function countDown()
 	local button = buttons.Power
 	if Helm.choosing == gui.Enabled or Helm.watching ~= wasWatching or Helm.cockpit ~= wasInside then
 		refresh()
 	end
 	glow()
+	if canBoost ~= (Helm.boosts > 0.999) then
+		canBoost = not canBoost
+		buttons.Boost.TextTransparency = if canBoost then 0 else 0.55
+	end
 	if not button.Visible then
 		return
 	end

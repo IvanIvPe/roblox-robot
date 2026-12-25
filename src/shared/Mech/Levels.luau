@@ -11,6 +11,9 @@ export type Level = {
 	blocks: number,
 	blocksShot: number,
 	runs: number,
+	-- How often it boosts out of a punch, a power or a shot, and away after its own punch. Rushing at the enemy it boosts now and
+	-- then, more often on a better level.
+	boosts: number,
 	-- Studs it aims beside a walking enemy at most, and how well it leads a shot (0 not at all, 1 perfectly).
 	miss: number,
 	leadLeast: number,
@@ -32,6 +35,7 @@ Levels.list = {
 		blocks = 0.05,
 		blocksShot = 0.04,
 		runs = 0.08,
+		boosts = 0.05,
 		miss = 30,
 		leadLeast = 0,
 		leadMost = 0.3,
@@ -46,6 +50,7 @@ Levels.list = {
 		blocks = 0.45,
 		blocksShot = 0.3,
 		runs = 0.4,
+		boosts = 0.3,
 		miss = 9,
 		leadLeast = 0,
 		leadMost = 0.8,
@@ -60,6 +65,7 @@ Levels.list = {
 		blocks = 0.65,
 		blocksShot = 0.4,
 		runs = 0.45,
+		boosts = 0.55,
 		miss = 4,
 		leadLeast = 0.4,
 		leadMost = 1,
@@ -74,6 +80,7 @@ Levels.list = {
 		blocks = 0.88,
 		blocksShot = 0.5,
 		runs = 0.5,
+		boosts = 0.8,
 		miss = 1,
 		leadLeast = 0.8,
 		leadMost = 1,

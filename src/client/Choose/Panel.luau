@@ -27,7 +27,7 @@ local corner, border, frame, text, put, shine, button =
 local RED = Color3.fromRGB(255, 92, 78)
 
 -- The screen that everything is measured for, and how much larger or smaller it may get.
-local HOLD_X, HOLD_Y = 667, 318
+local HOLD_X, HOLD_Y = 667, 324
 local SMALLEST, LARGEST = 0.55, 2.1
 -- Above 1 it grows a little slower than the screen, so that a big screen shows more of the robot.
 local GROWS = 0.85
@@ -197,11 +197,11 @@ function Panel.new(events: Events): Panel
 		local x = PAD + (i - 1) * (column + 12)
 		local label = text(details, 14, BOLD, SNOW)
 		label.Text = word
-		put(label, x, 82, column, 16)
+		put(label, x, 79, column, 16)
 		local cells = {}
 		local wide = (column - 4 * 2) / 5
 		for k = 1, 5 do
-			local cell = frame(details, x + (k - 1) * (wide + 2), 101, wide, 9, NAVY)
+			local cell = frame(details, x + (k - 1) * (wide + 2), 97, wide, 9, NAVY)
 			shine(cell)
 			cells[k] = cell
 		end
@@ -209,8 +209,8 @@ function Panel.new(events: Events): Panel
 	end
 
 	local labels: { TextLabel }, moves: { TextLabel } = {}, {}
-	for i, word in { "PUNCH", "SHOT", "POWER" } do
-		local y = 117 + (i - 1) * 17
+	for i, word in { "PUNCH", "SHOT", "BOOST", "POWER" } do
+		local y = 111 + (i - 1) * 16
 		local label = text(details, 14, BLACK, SNOW)
 		label.Text = word
 		put(label, PAD, y, 66, 16)
@@ -223,7 +223,7 @@ function Panel.new(events: Events): Panel
 	power.Name = "PowerText"
 	power.TextWrapped = true
 	power.TextYAlignment = Enum.TextYAlignment.Top
-	put(power, PAD, 169, inner, 32)
+	put(power, PAD, 175, inner, 32)
 
 	-- The computer: a press on its robot or on its level brings the next one.
 	local row = tall - PAD - 2 * TOUCH - 3
@@ -449,7 +449,8 @@ function Panel.choose(self: Panel, robot: Robots.Robot)
 			cell.BackgroundColor3 = if k <= amount then color else EMPTY
 		end
 	end
-	for i, word in { robot.punch.name, robot.shot.name, robot.power.name } do
+	local boosts = if robot.boost.count == 1 then "1 at a time" else `{robot.boost.count} in a row`
+	for i, word in { robot.punch.name, robot.shot.name, boosts, robot.power.name } do
 		self.moves[i].Text = word
 		self.labels[i].TextColor3 = color
 	end

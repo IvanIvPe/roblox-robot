@@ -27,6 +27,7 @@ type Fired = { at: number, target: Vector3, flight: number, gone: boolean }
 -- `done` counts the hits it has already made.
 type Punch = { at: number, stepped: boolean, done: number }
 type Power = { at: number, done: number }
+type Boost = { at: number, way: Vector3 }
 type Data = {
 	-- Carries the attributes for the clients. On the server there is no model, only numbers.
 	model: Instance,
@@ -59,7 +60,10 @@ type Data = {
 	punchAgain: number,
 	power: Power?,
 	powerAgain: number,
-	-- The punch or the power waits until the cannon is closed.
+	boost: Boost?,
+	-- When all boosts are loaded again.
+	boostFull: number,
+	-- The punch or the power waits until the cannon is closed, or until a boost is over.
 	next: "punch" | "power" | nil,
 	-- Something asked for while the cannon charges; done right after the shot.
 	later: (() -> ())?,
@@ -119,6 +123,8 @@ function Fighter.new(model: Instance, robot: Robots.Robot, home: CFrame, ring: R
 			punchAgain = 0,
 			power = nil :: Power?,
 			powerAgain = 0,
+			boost = nil :: Boost?,
+			boostFull = 0,
 			next = nil :: ("punch" | "power")?,
 			later = nil :: (() -> ())?,
 			guard = false,
@@ -171,6 +177,7 @@ function Fighter.publish(self: Fighter)
 	model:SetAttribute("Wins", self.wins)
 	-- Times by the clock of the server.
 	model:SetAttribute("PowerAt", self.powerAgain)
+	model:SetAttribute("BoostFull", self.boostFull)
 	model:SetAttribute("ChillUntil", self.chillUntil)
 	model:SetAttribute("FortressUntil", self.fortressUntil)
 	model:SetAttribute("Burning", self.burning > 0)
@@ -222,6 +229,9 @@ local function free(self: Fighter, kind: "punch" | "power"): boolean
 		self:setCannon(false)
 		self.next = kind
 		return false
+	elseif self.boost then
+		self.next = kind
+		return false
 	end
 	return self.pilot.stun <= 0
 end
@@ -247,6 +257,24 @@ function Fighter.special(self: Fighter)
 	end
 end
 
+-- A boost to the side `wish`, or back without one. The cannon may be out, but not while it charges. The driver's client knows the
+-- same rule and is ahead, see Drive.
+function Fighter.dodge(self: Fighter, wish: unknown)
+	local now = Clock.now()
+	if
+		self.driven
+		and not (self.down or self.punch or self.power or self.boost)
+		and not self:charging()
+		and self.pilot.stun <= 0
+		and Fight.mayBoost(self.robot, self.boostFull, now)
+	then
+		local way = Fight.boostWay(wish, self.pilot:root())
+		self.boost = { at = now, way = way }
+		self.boostFull = Fight.boosted(self.robot, self.boostFull, now)
+		self.tell("Act", "Boost", way)
+	end
+end
+
 -- Calls `act` now, or right after the shot when the cannon is charging.
 function Fighter.after(self: Fighter, act: () -> ())
 	if self:charging() then
@@ -267,7 +295,7 @@ function Fighter.revive(self: Fighter)
 		self.pilot:shove(Vector3.zero, Fight.RISE)
 	end
 	self.health, self.energy, self.down, self.cheer = self.robot.health, Fight.ENERGY, false, false
-	self.chillUntil, self.burning, self.fortressUntil = 0, 0, 0
+	self.chillUntil, self.burning, self.fortressUntil, self.boostFull = 0, 0, 0, 0
 	self.powerAgain = Clock.now() + self.robot.power.cooldown * Fight.POWER_START
 	self:publish()
 end
@@ -276,7 +304,8 @@ end
 function Fighter.fall(self: Fighter)
 	self:rest()
 	self.health = 0
-	self.down, self.guard, self.punch, self.power, self.later = true, false, nil, nil, nil
+	self.down, self.guard, self.later = true, false, nil
+	self.punch, self.power, self.boost = nil, nil, nil
 	self.chillUntil, self.burning, self.fortressUntil = 0, 0, 0
 	if self:charging() then
 		self.shot = nil
@@ -334,6 +363,7 @@ function Fighter.hurt(self: Fighter, blow: Fight.Blow)
 
 	if stun > 0 then
 		self.steadyUntil = now + stun + Fight.STEADY
+		self.boost = nil
 		-- A punch that is nearly there still lands: with two at the same moment, both hit.
 		if self.punch and Fight.stopsPunch(self.robot, now - self.punch.at) then
 			self.punch = nil
@@ -366,7 +396,7 @@ end
 
 local function updateGuard(self: Fighter, dt: number)
 	local can = self.wantsGuard
-		and not (self.down or self.punch or self.power)
+		and not (self.down or self.punch or self.power or self.boost)
 		and not self:charging()
 		and self.pilot.stun <= 0
 		and self.energy > (if self.guard then 0 else Fight.ENERGY_LEAST)
@@ -513,7 +543,13 @@ local function updateShot(self: Fighter, now: number)
 	local shot = self.shot
 	if not shot then
 		local settle = if self.driven then SETTLE_DRIVEN else SETTLE
-		if self.firing and self.aim and not self.guard and now >= self.readyAt and self.pilot.aimed > settle then
+		if
+			self.firing
+			and self.aim
+			and not (self.guard or self.boost)
+			and now >= self.readyAt
+			and self.pilot.aimed > settle
+		then
 			self.firing = false
 			local at = now + self.robot.shot.charge + 0.1
 			local flight = Shot.flight(self.robot, self.pilot:root(), self.aim)
@@ -564,6 +600,10 @@ function Fighter.update(self: Fighter, dt: number)
 		lose(self, fire)
 	end
 	pilot.chilled = now < self.chillUntil
+	local boost = self.boost
+	if boost and now - boost.at >= self.robot.boost.time + Fight.BOOST_REST then
+		boost, self.boost = nil, nil
+	end
 	updateGuard(self, dt)
 	local target = targetOf(self)
 	if self.driven then
@@ -574,6 +614,8 @@ function Fighter.update(self: Fighter, dt: number)
 			guard = self.guard,
 			punch = if self.punch then now - self.punch.at else nil,
 			power = if self.power then now - self.power.at else nil,
+			boost = if boost then now - boost.at else nil,
+			way = if boost then boost.way else nil,
 		}, self.ring.field)
 	else
 		pilot:step(dt, self.goal, self.cannon, target, self.ring.field)

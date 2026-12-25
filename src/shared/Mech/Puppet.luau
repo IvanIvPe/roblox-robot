@@ -34,6 +34,11 @@ local NAME_HEIGHT = 44
 local OWN_SHAKE = 0.4
 -- A punch or a power goes for an enemy this much further than it reaches, otherwise straight on.
 local NOTICES = 8
+-- The driver's own client starts a boost before the server hears of it. For so long the news of it says nothing new, and the
+-- number of boosts that the server sends may be the old one.
+local AHEAD = 0.8
+-- What is felt of a boost is gone after so many seconds.
+local RUSH = 0.45
 -- A dash is much faster than the news of it: so long around it, nothing pulls the mech to where the server saw it last.
 local DASH_AFTER = 0.35
 -- Where a hit is seen: height, and in front of the middle of the body or of the shield.
@@ -61,6 +66,13 @@ function Puppet.attach(model: Model): () -> ()
 	local punchAt: number?, powerAt: number?
 	local stepped, released, struck = false, false, 0
 	local dashUntil = 0
+	-- By the clock of this client, so that others see the whole boost, only later.
+	local boostAt: number?, boostWay = nil, Vector3.zero
+	local pressedAt, boostFull = -math.huge, 0
+	local function boost(way: Vector3)
+		boostAt, boostWay = workspace:GetServerTimeNow(), way
+		effects:boost(pilot:root(), way)
+	end
 
 	local corrected = model:GetAttributeChangedSignal("Root"):Connect(function()
 		if workspace:GetServerTimeNow() < dashUntil then
@@ -93,6 +105,10 @@ function Puppet.attach(model: Model): () -> ()
 				dashUntil = at + robot.power.till + DASH_AFTER
 			end
 			effects:gather()
+		elseif name == "Boost" then
+			if Helm.model ~= model or workspace:GetServerTimeNow() - pressedAt > AHEAD then
+				boost(...)
+			end
 		elseif name == "Hurt" then
 			local kind: string, push: Vector3, stun: number, damage: number, blocked: boolean = ...
 			local way = if push.Magnitude > 0.01 then push.Unit else -pilot:root().LookVector
@@ -100,6 +116,9 @@ function Puppet.attach(model: Model): () -> ()
 			pilot:shove(push, stun)
 			motion:hurt(pilot:root(), way, strength)
 			local now = workspace:GetServerTimeNow()
+			if stun > 0 then
+				boostAt = nil
+			end
 			if stun > 0 and punchAt and Fight.stopsPunch(robot, now - punchAt) then
 				punchAt = nil
 			end
@@ -155,7 +174,7 @@ function Puppet.attach(model: Model): () -> ()
 				if shot then
 					effects:cancel()
 				end
-				shot, charge, punchAt, powerAt = nil, 0, nil, nil
+				shot, charge, punchAt, powerAt, boostAt = nil, 0, nil, nil, nil
 				effects:calm()
 				effects:fall()
 			else
@@ -214,13 +233,33 @@ function Puppet.attach(model: Model): () -> ()
 			effects:release(pilot:root())
 		end
 
+		if boostAt and now - boostAt >= robot.boost.time + Fight.BOOST_REST then
+			boostAt = nil
+		end
+
 		local mine = Helm.model == model
 		if mine then
-			-- The same rule as on the server, without waiting for it.
+			-- The same rules as on the server, without waiting for it.
+			local full = model:GetAttribute("BoostFull") :: number
+			if now - pressedAt < AHEAD then
+				full = math.max(full, boostFull)
+			end
+			if Helm.way then
+				pressedAt, boostFull = now, Fight.boosted(robot, full, now)
+				full = boostFull
+				boost(Helm.way)
+				Helm.way, Helm.rush = nil, 1
+			end
+			Helm.rush = math.max(Helm.rush - dt / RUSH, 0)
+			Helm.boosts = Fight.boosts(robot, full, now)
+			Helm.mayBoost = Fight.mayBoost(robot, full, now)
+				and not Helm.held()
+				and not (down or punch or power or shot or boostAt)
+				and pilot.stun <= 0
 			local energy = model:GetAttribute("Energy") :: number
 			guard = Helm.guard
 				and not Helm.held()
-				and not (down or punch or power or shot)
+				and not (down or punch or power or shot or boostAt)
 				and pilot.stun <= 0
 				and energy > (if guard then 0 else Fight.ENERGY_LEAST)
 		else
@@ -246,7 +285,7 @@ function Puppet.attach(model: Model): () -> ()
 		-- After a freeze: several short steps, or the springs would jump.
 		local steps = math.clamp(math.ceil(dt / LONGEST_STEP), 1, MOST_STEPS)
 		local pose: Motion.Pose
-		for _ = 1, steps do
+		for part = 1, steps do
 			local short = math.min(dt / steps, LONGEST_STEP)
 			if driven then
 				pilot:drive(short, {
@@ -256,6 +295,8 @@ function Puppet.attach(model: Model): () -> ()
 					guard = guard,
 					punch = punch,
 					power = power,
+					boost = if boostAt then now - boostAt + (part - 1) * short else nil,
+					way = boostWay,
 				}, field)
 			else
 				pilot:step(short, goal, cannon, target, field)
@@ -274,6 +315,7 @@ function Puppet.attach(model: Model): () -> ()
 				charge = charge,
 				punch = punch,
 				power = power,
+				boost = if boostAt and now - boostAt < robot.boost.time then boostWay else nil,
 				guard = guard,
 				down = down,
 				cheer = cheer,
@@ -306,7 +348,9 @@ function Puppet.attach(model: Model): () -> ()
 
 	-- After the physics step, when the muzzle is where it will be drawn.
 	local drawn = RunService.PreRender:Connect(function(dt)
-		effects:update(dt, workspace:GetServerTimeNow(), charge, if shot then shot.target else nil, guard, pilot:root())
+		local now = workspace:GetServerTimeNow()
+		local jets = if boostAt and now - boostAt < robot.boost.time then boostWay else nil
+		effects:update(dt, now, charge, if shot then shot.target else nil, guard, pilot:root(), jets)
 		local driver = model:GetAttribute("Driver") :: number?
 		local rider = driver and Players:GetPlayerByUserId(driver)
 		local body = rider and rider.Character and rider.Character.PrimaryPart

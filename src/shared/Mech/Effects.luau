@@ -77,6 +77,14 @@ type Data = {
 	auraLight: PointLight,
 	inferno: ParticleEmitter,
 	streaks: { Trail },
+	-- The jets of a boost, and whether they burn.
+	jets: Part,
+	jetFires: { ParticleEmitter },
+	jetFlames: { BasePart },
+	-- 1 when they start, then less and less.
+	thrust: number,
+	jetLight: PointLight,
+	boosting: boolean,
 	dome: Part,
 	gathering: boolean,
 	gathered: number,
@@ -108,6 +116,11 @@ local HOT = ColorSequence.new({
 	ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 160, 40)),
 	ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 30, 10)),
 })
+-- The nozzles of the jets, seen along the jet: how high they are and how far from the body, and the length of the flames.
+local JETS = { Vector3.new(4.2, 5, 0), Vector3.new(-4.2, 5, 0), Vector3.new(3.4, -8, 0), Vector3.new(-3.4, -8, 0) }
+local JETS_UP, JETS_OUT, JET, JET_LENGTH = 14, 6.5, 1.15, 13
+-- How many of the streaks a boost has.
+local BOOST_STREAKS = 4
 local DOME = 48
 local SHIELD, REST = 5, 6
 local POWER_OFF, POWER_ON = 0.9, 1.3
@@ -281,15 +294,43 @@ function Effects.new(model: Model): Effects
 		trail.Parent = part
 		return trail
 	end
+	-- For the boost of every robot, and more of them for a power that dashes.
 	local streaks = {}
-	if robot.power.kind == "dash" then
-		for _, name in { "Chest", "Head", "ShoulderR", "ShoulderL", "ShinR", "ShinL", "HandL" } do
-			local part = piece(name)
-			local streak = ribbon(part, Vector3.yAxis * 1.4, Vector3.yAxis * -1.4, 0.38)
-			streak.FaceCamera = true
-			streak.WidthScale = NumberSequence.new(1, 0.1)
-			table.insert(streaks, streak)
+	for i, name in { "ShoulderR", "ShoulderL", "ShinR", "ShinL", "Chest", "Head", "HandL" } do
+		if i > BOOST_STREAKS and robot.power.kind ~= "dash" then
+			break
 		end
+		local streak = ribbon(piece(name), Vector3.yAxis * 1.4, Vector3.yAxis * -1.4, 0.38)
+		streak.FaceCamera = true
+		streak.WidthScale = NumberSequence.new(1, 0.1)
+		streaks[i] = streak
+	end
+	-- Four jets on the side that it comes from: two at the back, two at the calves. They blow along -Z of the part.
+	local jets = holder("MechJets", 1)
+	local jetFires, jetFlames = {}, {}
+	for i, place in JETS do
+		local flame = snow.Bolt.glow:Clone() :: BasePart
+		flame.Color = energyColor
+		flame.CastShadow = false
+		flame.CFrame = PARKED
+		flame.Parent = workspace
+		jetFlames[i] = flame
+		local nozzle = Instance.new("Attachment")
+		nozzle.Position = place * size
+		nozzle.Parent = jets
+		jetFires[i] = emitter(nozzle, FIRE, function(p)
+			p.EmissionDirection = Enum.NormalId.Front
+			p.SpreadAngle = Vector2.new(7, 7)
+			p.Rate = 110
+			p.Lifetime = NumberRange.new(0.14, 0.3)
+			p.Speed = NumberRange.new(20, 45)
+			p.Rotation = NumberRange.new(0, 360)
+			p.Size = NumberSequence.new(4.4 * size, 0.6)
+			p.Transparency = NumberSequence.new(0.2, 1)
+			p.Color = ColorSequence.new(robot.glow:Lerp(WHITE, 0.6), robot.glow)
+			p.LightEmission = 0.8
+			p.LightInfluence = 0
+		end)
 	end
 	local cuts = {}
 	if robot.punch.style ~= "thrust" then
@@ -480,6 +521,7 @@ function Effects.new(model: Model): Effects
 			Nova = chest,
 			Flame = aura,
 			Dash = chest,
+			Boost = chest,
 			Fortress = chest,
 			Zap = hitPlace,
 			Burn = chest,
@@ -548,6 +590,12 @@ function Effects.new(model: Model): Effects
 			auraLight = lamp(aura, 60),
 			inferno = inferno,
 			streaks = streaks,
+			jets = jets,
+			jetFires = jetFires,
+			jetFlames = jetFlames,
+			thrust = 0,
+			jetLight = lamp(jets, 40),
+			boosting = false,
 			dome = dome,
 			gathering = false,
 			gathered = 0,
@@ -560,7 +608,7 @@ function Effects.new(model: Model): Effects
 			burning = false,
 			cuts = cuts,
 			cutting = { false, false },
-			things = { focus, hitPlace, sparkPlace, core, bolt, marker, aura, dome },
+			things = { focus, hitPlace, sparkPlace, core, bolt, marker, aura, jets, dome },
 		} :: Data,
 		Effects
 	)
@@ -723,6 +771,32 @@ function Effects.strike(self: Effects, root: CFrame)
 	Shake.hit(place, 0.85, 190)
 end
 
+local function streak(self: Effects, first: number, last: number, on: boolean)
+	for i = first, math.min(last, #self.streaks) do
+		if on and not self.streaks[i].Enabled then
+			self.streaks[i]:Clear()
+		end
+		self.streaks[i].Enabled = on
+	end
+end
+
+-- A boost along `way`. The mech stands on `root`; the jets burn as long as `update` is told so.
+function Effects.boost(self: Effects, root: CFrame, way: Vector3)
+	local robot = self.robot
+	local size, ground = robot.scale, root.Position + Vector3.yAxis * 0.6
+	local across = way:Cross(Vector3.yAxis)
+	local behind = CFrame.lookAlong(ground + Vector3.yAxis * (17 * size) - way * (7 * size), way)
+	Burst.ring(behind * CFrame.Angles(math.pi / 2, 0, 0), 2, 11 * size, 0.32, robot.glow)
+	for i = 1, 9 do
+		local side = across * (math.random() - 0.5) * 12 * size
+		Burst.puff(ground + side, side * 2 - way * (20 + 5 * i) + Vector3.yAxis * 2, 1.1 + 0.6 * math.random(), 0.5)
+	end
+	Burst.sparks(ground + Vector3.yAxis, Vector3.yAxis * 0.25 - way, 9, 70, 0.7, root.Y, METAL)
+	-- The heavier, the deeper.
+	Sounds.play(self.voices.Boost, 1, 0.32 / robot.boost.time)
+	Shake.hit(ground, 0.32, 120)
+end
+
 -- The power gathers.
 function Effects.gather(self: Effects)
 	self.gathering = true
@@ -777,10 +851,7 @@ function Effects.release(self: Effects, root: CFrame)
 		self.inferno.Enabled = true
 		Sounds.play(self.voices.Flame)
 	elseif rules.kind == "dash" then
-		for _, streak in self.streaks do
-			streak:Clear()
-			streak.Enabled = true
-		end
+		streak(self, 1, #self.streaks, true)
 		local behind = CFrame.lookAlong(ground + Vector3.yAxis * (18 * size), root.LookVector)
 			* CFrame.Angles(math.pi / 2, 0, 0)
 		Burst.ring(behind, 4, 19 * size, 0.45, robot.glow)
@@ -790,9 +861,7 @@ function Effects.release(self: Effects, root: CFrame)
 			Burst.puff(ground + side, -root.LookVector * (30 + 6 * i) + side * 3, 1.8, 0.6)
 		end
 		task.delay(rules.till - rules.release, function()
-			for _, streak in self.streaks do
-				streak.Enabled = false
-			end
+			streak(self, 1, #self.streaks, false)
 		end)
 		for _ = 1, 5 do
 			local out = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 24
@@ -994,6 +1063,37 @@ local function updatePower(self: Effects, dt: number, now: number, root: CFrame)
 	end
 end
 
+local function updateJets(self: Effects, dt: number, root: CFrame, way: Vector3?)
+	local on = way ~= nil
+	if on ~= self.boosting then
+		self.boosting = on
+		for _, fire in self.jetFires do
+			fire.Enabled = on
+		end
+		streak(self, 1, BOOST_STREAKS, on)
+		self.jetLight.Brightness = if on then 0.9 else 0
+		self.thrust = 1
+		if not on then
+			self.jets.CFrame = PARKED
+			for _, flame in self.jetFlames do
+				flame.CFrame = PARKED
+			end
+		end
+	end
+	if way then
+		local size = self.robot.scale
+		self.thrust = math.max(self.thrust - dt / self.robot.boost.time, 0)
+		local frame = CFrame.lookAlong(root.Position + (Vector3.yAxis * JETS_UP - way * JETS_OUT) * size, -way)
+		self.jets.CFrame = frame
+		for i, flame in self.jetFlames do
+			local length = JET_LENGTH * size * (0.35 + 0.65 * self.thrust) * (0.85 + 0.3 * math.random())
+			local wide = JET * size * (0.5 + 0.5 * self.thrust)
+			flame.Size = self.boltSize * Vector3.new(wide, wide, length)
+			flame.CFrame = frame * CFrame.new(JETS[i] * size - Vector3.zAxis * (length / 2))
+		end
+	end
+end
+
 -- Electricity on the mech itself: around the ball in front of the muzzle, around the reactor when the power gathers, and out
 -- of broken joints.
 local function crackle(self: Effects, charge: number)
@@ -1026,7 +1126,8 @@ local function crackle(self: Effects, charge: number)
 	end
 end
 
--- Every frame. `charge` is 0 to 1 while the cannon fills up; the mech stands on `root`.
+-- Every frame. `charge` is 0 to 1 while the cannon fills up; the mech stands on `root`; `boost` is where a boost goes, while its
+-- jets burn.
 function Effects.update(
 	self: Effects,
 	dt: number,
@@ -1034,9 +1135,11 @@ function Effects.update(
 	charge: number,
 	target: Vector3?,
 	guard: boolean,
-	root: CFrame
+	root: CFrame,
+	boost: Vector3?
 )
 	updatePower(self, dt, now, root)
+	updateJets(self, dt, root, boost)
 	crackle(self, charge)
 	if guard ~= self.guarding then
 		self.guarding = guard
@@ -1126,8 +1229,10 @@ function Effects.update(
 end
 
 function Effects.destroy(self: Effects)
-	for _, thing in self.things do
-		thing:Destroy()
+	for _, list in { self.things, self.jetFlames } :: { { Instance } } do
+		for _, thing in list do
+			thing:Destroy()
+		end
 	end
 end
 

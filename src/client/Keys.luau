@@ -8,8 +8,11 @@ local Commands =
 
 local Keys = {}
 
--- "ButtonX" on a gamepad is "X" on ours.
+-- "ButtonX" on a gamepad is "X" on ours, and for the space bar Roblox gives only a space.
 function Keys.name(key: Enum.KeyCode): string
+	if key == Enum.KeyCode.Space then
+		return "Space"
+	end
 	return (string.gsub(UserInputService:GetStringForKeyCode(key), "^Button", ""))
 end
 
@@ -25,7 +28,7 @@ function Keys.of(command: Commands.Command, driving: boolean): string?
 	elseif driving and command.inside == Enum.KeyCode.MouseRightButton then
 		return "Right click"
 	end
-	return UserInputService:GetStringForKeyCode(command.key)
+	return Keys.name(command.key)
 end
 
 return Keys

@@ -36,7 +36,16 @@ type Plan = {
 	-- Degrees between the barrel and the way to the target at the earliest moment it can fire.
 	mostAstray: number,
 	-- Moves the pilot by one frame.
-	step: (pilot: Pilot.Pilot, time: number, cannon: boolean, target: Vector3?, punch: number?, power: number?) -> (),
+	step: (
+		pilot: Pilot.Pilot,
+		time: number,
+		cannon: boolean,
+		target: Vector3?,
+		punch: number?,
+		power: number?,
+		boost: number?,
+		way: Vector3?
+	) -> (),
 	finish: Vector3?,
 	fight: Script?,
 }
@@ -45,6 +54,7 @@ type Script = {
 	foe: Vector3,
 	punches: { number },
 	powers: { number },
+	boosts: { { at: number, way: Vector3 } },
 	hits: { { at: number, push: Vector3, stun: number, strength: number } },
 	guard: NumberRange,
 	down: NumberRange,
@@ -60,6 +70,17 @@ local brawl: Script = {
 	foe = FOE,
 	punches = { 4.5, 6.8, 16.5, 18.8 },
 	powers = { 29, 36.2 },
+	-- To every side, one after the other, right before a punch, and with the cannon out.
+	boosts = {
+		{ at = 2, way = Vector3.xAxis },
+		{ at = 2.6, way = -Vector3.xAxis },
+		{ at = 3.3, way = -Vector3.zAxis },
+		{ at = 12.3, way = Vector3.new(-0.6, 0, 0.8) },
+		{ at = 14.9, way = -Vector3.zAxis },
+		{ at = 28.55, way = Vector3.zAxis },
+		{ at = 44, way = Vector3.xAxis },
+		{ at = 45, way = -Vector3.xAxis },
+	},
 	hits = {
 		{ at = 10, push = Vector3.new(0, 0, 5), stun = 0, strength = 0.4 },
 		{ at = 11, push = Vector3.new(3, 0, 4), stun = 0, strength = 0.4 },
@@ -143,7 +164,7 @@ local plans: { Plan } = {
 		mostArms = 3200,
 		mostAstray = 4,
 		fight = brawl,
-		step = function(pilot, time, cannon, target, punch, power)
+		step = function(pilot, time, cannon, target, punch, power, boost, way)
 			local guard = within(brawl.guard, time)
 			local move = Vector3.zero
 			if time > 1 and time < 18 then
@@ -159,6 +180,8 @@ local plans: { Plan } = {
 				guard = guard,
 				punch = punch,
 				power = power,
+				boost = boost,
+				way = way,
 			}, FIELD)
 			pilot:apart(FOE, Fight.apart(pilot.robot, pilot.robot))
 		end,
@@ -211,8 +234,13 @@ local function run(robot: Robots.Robot, plan: Plan): string
 		local cannon = time > plan.opens and time < plan.closes
 		local target = if cannon then plan.target else nil
 		local from = pilot.position
-		local punch: number?, power: number?
+		local punch: number?, power: number?, boost: number?, way: Vector3?
 		if fight then
+			for _, one in fight.boosts do
+				if time >= one.at and time < one.at + robot.boost.time then
+					boost, way = time - one.at, one.way
+				end
+			end
 			for _, hit in fight.hits do
 				if math.abs(hit.at - time) < DT / 2 then
 					pilot:shove(hit.push, hit.stun)
@@ -233,7 +261,7 @@ local function run(robot: Robots.Robot, plan: Plan): string
 				end
 			end
 		end
-		plan.step(pilot, time, cannon, target, punch, power)
+		plan.step(pilot, time, cannon, target, punch, power, boost, way)
 		jump = math.max(jump, (pilot.position - from).Magnitude / DT)
 		if not leftAt then
 			farthest = math.max(farthest, pilot.position.Magnitude)
@@ -257,6 +285,7 @@ local function run(robot: Robots.Robot, plan: Plan): string
 			charge = charge,
 			punch = punch,
 			power = power,
+			boost = way,
 			guard = fight ~= nil and within(fight.guard, time),
 			down = fight ~= nil and within(fight.down, time),
 			cheer = fight ~= nil and within(fight.cheer, time),
@@ -326,7 +355,8 @@ local function run(robot: Robots.Robot, plan: Plan): string
 	if plan.finish and (pilot.position - plan.finish).Magnitude > 1 then
 		table.insert(problems, "it did not arrive")
 	end
-	if jump > quickest + 0.01 then
+	-- Standing against the enemy it slides along it, a little further than its own speed.
+	if jump > quickest * 1.01 + 0.01 then
 		table.insert(problems, `the body jumps ({jump})`)
 	end
 	if farthest > FIELD.radius + 0.01 then
@@ -370,7 +400,7 @@ local function ring(robot: Robots.Robot): string
 	local problems = {}
 	local pilot = Pilot.new(CFrame.new(Arena.HALF, 0, 0), robot)
 	local deepest, slams = 0, 0
-	local move = Vector3.zero
+	local move, way = Vector3.zero, Vector3.xAxis
 	for i = 1, 60 * 300 do
 		if i % 90 == 1 then
 			move = random:NextUnitVector() * Vector3.new(1, 0, 1)
@@ -379,7 +409,11 @@ local function ring(robot: Robots.Robot): string
 			pilot:shove(random:NextUnitVector() * Vector3.new(1, 0, 1) * 28, 0.5)
 		end
 		local power = if robot.power.speed and i % 400 < 60 then (i % 400) / 60 else nil
-		pilot:drive(DT, { move = move, cannon = false, guard = false, power = power }, field)
+		if i % 130 == 0 then
+			way = Fight.boostWay(random:NextUnitVector(), pilot:root())
+		end
+		local order = { move = move, cannon = false, guard = false, power = power, boost = i % 130 / 60, way = way }
+		pilot:drive(DT, order, field)
 		deepest = math.max(deepest, depth(pilot.position))
 		slams += if pilot.slam > Fight.SLAM then 1 else 0
 	end
@@ -424,6 +458,40 @@ local function ring(robot: Robots.Robot): string
 	return `{result} {robot.id} ring: thrown {slams} times against something, longest walk {math.round(longest)} s`
 end
 
+-- A boost goes as far as it is written in Robots, on a fast computer and on a slow one, and half as far in the cold.
+local function boosts(robot: Robots.Robot): string
+	local rules = robot.boost
+	local worst, slides = 0, 0
+	for _, rate in { 240, 60, 31, 17 } do
+		for _, chilled in { false, true } do
+			local pilot = Pilot.new(CFrame.new(), robot)
+			pilot.chilled = chilled
+			local dt, time = 1 / rate, 0
+			local function go()
+				pilot:drive(dt, {
+					move = Vector3.zero,
+					cannon = false,
+					guard = false,
+					boost = time,
+					way = Vector3.xAxis,
+				}, FIELD)
+				time += dt
+			end
+			while time < rules.time - 1e-6 do
+				go()
+			end
+			local far = pilot.position.X / (if chilled then Fight.CHILLED else 1)
+			worst = math.max(worst, math.abs(far - rules.distance))
+			while time < rules.time + 1 do
+				go()
+			end
+			slides = math.max(slides, pilot.position.X - rules.distance)
+		end
+	end
+	local good = worst < 0.01 and slides < 12
+	return `{if good then "PASS" else "FAIL"} {robot.id} boost: {worst} studs off, slides on for {slides}`
+end
+
 return function(only: string?): string
 	local results = {}
 	for _, robot in Robots.list do
@@ -439,6 +507,7 @@ return function(only: string?): string
 			`{if close then "PASS" else "FAIL"} {robot.id} left alone: {strayed} studs from where it said it stops`
 		)
 		table.insert(results, ring(robot))
+		table.insert(results, boosts(robot))
 	end
 	return table.concat(results, "\n")
 end

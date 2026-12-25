@@ -96,6 +96,8 @@ local function done(self: Lesson, id: string): boolean
 		return foe.felt.shot > self.before
 	elseif id == "close" then
 		return not me.cannon
+	elseif id == "boost" then
+		return me.boost ~= nil
 	elseif id == "walk" then
 		return distance(self) <= near(me, foe) + 2
 	elseif id == "punch" then
@@ -142,7 +144,7 @@ function Lesson.update(self: Lesson): boolean
 	elseif now - self.since > LONGEST then
 		self.missed = true
 		-- Without the cannon out there is nothing to shoot with or to close.
-		begin(self, math.max(self.step + 1, Lessons.index.walk))
+		begin(self, math.max(self.step + 1, Lessons.index.boost))
 	end
 	return self.step > #Lessons.list
 end

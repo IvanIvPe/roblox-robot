@@ -5,16 +5,16 @@ player by a challenge or in a lobby, in a hi-tech arena with an audience and cov
 in a line, and every fight can be watched. Fights give points, points unlock paints for the robots, and a board on the wall shows the best players.
 Read this before searching the code.
 
-| Robot | Looks | Punch | Shot | Power |
-|---|---|---|---|---|
-| **Frost Breaker** | blue and orange, a drill for a hand | Drill Thrust | Ice Bolt, slows | Ice Nova: a ring of cold that stuns and slows |
-| **Magma Breaker** | crimson and black, horns, a claw, a furnace in the chest | Lava Hook, burns | Fire Bolt, burns | Inferno: breathes fire from the chest |
-| **Volt Reaper** | white and violet, thin, two blades | Twin Cut, hits twice | Shock Bolt, drains the shield | Lightning Dash: shoots forward and cuts |
-| **Iron Colossus** | army green and brass, huge, a hammer and a tower shield | Quake Hammer, hits all around | Siege Blast, wide | Fortress: for 5 s hardly anything hurts it |
+| Robot | Looks | Punch | Shot | Power | Boost (Space) |
+|---|---|---|---|---|---|
+| **Frost Breaker** | blue and orange, a drill for a hand | Drill Thrust | Ice Bolt, slows | Ice Nova: a ring of cold that stuns and slows | 2, each 22 studs in 0.34 s, a new one every 4 s |
+| **Magma Breaker** | crimson and black, horns, a claw, a furnace in the chest | Lava Hook, burns | Fire Bolt, burns | Inferno: breathes fire from the chest | 2, 19 studs in 0.4 s, 5 s |
+| **Volt Reaper** | white and violet, thin, two blades | Twin Cut, hits twice | Shock Bolt, drains the shield | Lightning Dash: shoots forward and cuts | 3, 24 studs in 0.28 s, 3 s |
+| **Iron Colossus** | army green and brass, huge, a hammer and a tower shield | Quake Hammer, hits all around | Siege Blast, wide | Fortress: for 5 s hardly anything hurts it | 1, 20 studs in 0.5 s, 5 s |
 
 | File | What |
 |---|---|
-| `src/shared/Mech/Robots.luau` | **The four robots in numbers**: name, colours, size, health, pace, punch, shot, shield, power. Balance is changed here |
+| `src/shared/Mech/Robots.luau` | **The four robots in numbers**: name, colours, size, health, pace, boost, punch, shot, shield, power. Balance is changed here |
 | `src/shared/Mech/init.luau` | `Mech.build(ground, id)` makes the model (yields); `Mech.rig(id)` only the list of pieces; `Mech.TAG`, `Mech.FOLDER` |
 | `src/shared/Mech/Shape.luau` | Geometry: `plate`, `loft`, `box`, `lathe`, `tube`, `shell`, `rings`, `both`, `mirrored`, `scale` |
 | `src/shared/Mech/Meshes.luau` | A Shape into MeshParts: paint (three cartoon shades, from a Sheet or as vertex colours), glow (Neon), the dark line |
@@ -47,12 +47,12 @@ Read this before searching the code.
 | `src/server/Hall.luau` | **Who may fight whom**: challenges, lobbies, who is busy. Pure rules, no instances; the time is an argument |
 | `src/server/Room.luau` | **One fight**: countdown, rounds, training, points, who leaves. As many at the same time as needed, all of them only numbers |
 | `src/server/Match.luau` | The two corners of one fight, and who has won how many rounds |
-| `src/server/HallCheck.luau` | Plays the rules of `Hall` and `Match` with names; the last line must be `PASS: all 75` |
+| `src/server/HallCheck.luau` | Plays the rules of `Hall` and `Match` with names; the last line must be `PASS: all 76` |
 | `src/server/Progress.luau` | **Loads, changes and saves what players have reached.** The only one that touches a save; `MechPaint` buys and wears |
 | `src/shared/Mech/Cabins.luau` | The cabins for the view from inside the head: a window and colours for each robot, the desk, a stick, a crack. Made once on the server |
 | `src/server/Save.luau` | The shape of a save, and its repair when it is loaded |
 | `src/server/Ranking.luau` | The leaderboard: an ordered data store, the ten best in the attribute `MechTop` |
-| `src/server/ProgressCheck.luau` | Plays the rules of `Points`, `Paints` and `Save`; the last line must be `PASS: all 73` |
+| `src/server/ProgressCheck.luau` | Plays the rules of `Points`, `Paints` and `Save`; the last line must be `PASS: all 74` |
 | `src/server/Lesson.luau` | The training of one player: when a step is done, what the computer does meanwhile |
 | `src/server/Funnel.luau` | How far new players get, for the charts of Roblox. Only in a published game |
 | `src/server/StoreCheck.luau` | Writes a save into the real data store of the tests, reads it back, deletes it |
@@ -133,6 +133,10 @@ hangar use clones, so choosing a robot takes no time.
   stun before `release` stops it, and then it is back after 35%.
 - What hits leave behind: `ChillUntil` (55% of the speed), `Burning` (2.4 damage a second until the fire is used up), shock (takes
   shield energy). `FortressUntil`: less damage, no stun, nothing stays behind.
+- Boost (owner's wish, 2026-12-25): a short jump to any side on jets, for the driver and the computer. How many, how far and how fast is `boost` in `Robots`; `BoostFull` is
+  the time when all are loaded again, and from it everybody counts how many there are (`Fight.boosts`). It never hurts anybody. Not while stunned, frozen ones go half as far, not in a punch,
+  a power or a charging shot; a punch pressed in it comes right after it. No shield during it, and a stun ends it at once. The name is Boost because Volt's power is already a dash.
+  The driver's client starts it without waiting for the server, 35 ms after the key.
 - Shield: held, stops 80 to 92% of what comes from the front, costs energy. Without energy it breaks and the mech is stunned for longer.
 - `Fighter:hurt` is the only place that takes health. It throws the mech back, stuns it, and tells the clients `Hurt` (push, stun, damage,
   blocked). After a stun it is steady for 1.7 s, or the first hit would win the round.
@@ -144,8 +148,9 @@ hangar use clones, so choosing a robot takes no time.
 - The brain plans `shoot`, `rush`, `back` or `hide`: after a shot, when it is hurt or out of shield energy it goes behind a cover near it, about once a round. When its enemy
   hides, it goes around, or shoots the cover to pieces. It chooses its aiming mistake once for each shot. When that changed with every thought, the barrel
   never settled and it hardly ever fired.
-- Duels last 32 to 55 s a round, and every round is another pair.
-- Balance (2026-12-25, in the arena, 800 fights a pair): Frost wins 48%, Magma 52%, Volt 48%, Colossus 51%; no pair is worse than 41 to 59. Goal after a
+- Duels last 35 to 65 s a round, and every round is another pair.
+- Balance (2026-12-25, with the boost, 800 fights a pair): Frost wins 48%, Magma 51%, Volt 50%, Colossus 51%; no pair is worse than 41 to 59. Each robot boosts about 3 times a
+  fight. The boost helped Volt most and Colossus least, so Volt got less health and a weaker power, Colossus more health. Goal after a
   change: every robot 45 to 55%, every pair 35 to 65. With 300 fights a result can be 6% off (Volt against Colossus gave 57 and 71), so decide with 700
   or more. It measures the computer, not players.
 
@@ -174,7 +179,7 @@ hangar use clones, so choosing a robot takes no time.
 - G inside a mech gets out and opens the choice, only against the computer: against a player it would give up the match.
 - Which button is there when: `places` in `Commands`. The own mech is always on the left of the bars.
 - `Watch` starts with T for everybody on foot, or from the list of players for the fight of one of them. When that fight is over, the list opens again.
-- Levels, share of won fights against Normal (all 16 pairs): Easy 10%, Normal 51%, Hard 71%, Extreme 87%. Same robots, same rules, only smarter: it reacts
+- Levels, share of won fights against Normal (all 16 pairs): Easy 6%, Normal 50%, Hard 69%, Extreme 84%. Same robots, same rules, only smarter: it reacts
   faster, blocks more, aims better and rests less.
 - **A blow is judged as the one who is hit saw it** (`Fighter.meet`): it waits as long as the news of that driver need to the server, at most
   0.2 s. Without it a player with a slow connection could block nothing. Against the computer nothing waits.
@@ -183,7 +188,7 @@ hangar use clones, so choosing a robot takes no time.
 ## The first minutes of a new player
 
 - New is who has a save without `Taught`. The choice screen shows only the robots and the big button; the enemy is random and Easy.
-- Then the training (`MechLesson` on the player is the step): open the cannon, shoot, close it, walk, punch, shield, power. One key and a few words
+- Then the training (`MechLesson` on the player is the step): open the cannon, shoot, close it, boost, walk, punch, shield, power. One key and a few words
   at a time, and only the buttons that were learned already. The computer stands still, comes closer only when needed, and punches only for the shield.
   Nobody falls below 50% (player) and 40% (enemy).
 - After the last step the player is whole again and the enemy keeps its damage: a countdown "Now for real!", and a short first fight on Easy. A script that
@@ -265,9 +270,11 @@ hangar use clones, so choosing a robot takes no time.
 
 ## How it is driven
 
-- FIGHT on the choice screen gets in, E gets out. Inside: WASD walks, the mouse looks and aims, click or F punches, or fires when the cannon is
+- FIGHT on the choice screen gets in, E gets out. Inside: WASD walks, Space boosts where one walks (without a direction: back), the mouse looks and aims, click or F punches, or fires when the cannon is
   out, right mouse button or Q holds the shield, R uses the power, C opens the cannon. With the cannon or the shield the body follows the aim. The crosshair
-  turns red on the enemy and shows an orange ring when it can fire.
+  turns red on the enemy and shows an orange ring when it can fire. The dots under it are the boosts that are loaded.
+- The aim is looked for from the mech, not from the camera. With the back at the wall the camera is behind that wall, and until 2026-12-25 the mech then aimed at
+  the wall and turned around.
 - V changes between the camera behind the mech and the one inside its head (`Helm.cockpit`). The view is saved (`Cockpit` in the save, sent over
   `MechView`). `Drive` puts the camera at the neck, takes over only a third of the nodding, goes only down in a knockout and keeps 14 studs
   from the middle of the enemy, or it would end up inside it. Aiming is the same in both.
@@ -340,3 +347,6 @@ Computer or player (2026-12-25), three and four real clients, by keys: a challen
 opened, joined, another robot chosen in it, a match to 3, both back in the lobby, a rematch; watching from the list and back to it; three fights at the same time where
 nobody saw robots, names or broken covers of another one; a challenge to somebody who fights the computer (refused) and to a new player (refused); a lost connection, a
 death and 40 s without a key in the middle of a match; 17 nonsense wishes; the whole training. Not tried: a full server, a slow connection since the fights are in rooms, a gamepad.
+Boost (2026-12-25), one real client by keys: every direction, none, at the wall, with the cannon out, in a punch, in the cockpit, 9 nonsense directions sent to `MechCommand`, the
+command 100 times in 3 s (2 boosts), the computer on Extreme. The rules of it on a real Fighter, 34 of them. Not tried, because Studio was signed out: its sound, how another player sees it, its step in the training.
+If test windows stay at "Loading" and the log says 401, Studio has lost its login: the owner has to sign in again. Playing alone in the open window still works then, without saves and sounds.

@@ -43,6 +43,11 @@ Fight.FORTRESS_PUSH = 0.2
 -- How fast a mech turns while its power acts, compared with a punch.
 local POWER_TURN = 0.2
 
+-- A boost starts with this much of its middle speed and ends with that.
+local BOOST_START, BOOST_END = 1.6, 0.4
+-- Seconds on its feet after a boost, until it can do something else.
+Fight.BOOST_REST = 0.1
+
 -- For the crosshair and for walking around each other, a mech is an upright cylinder.
 local THICK = 9.5
 local BODY_RADIUS, BODY_HEIGHT = 8, 37
@@ -127,6 +132,49 @@ function Fight.moves(robot: Robots.Robot, punch: number?, power: number?): (bool
 	end
 	local acts = power >= robot.power.release and power < robot.power.till
 	return true, if power < robot.power.release then 1 else POWER_TURN, if acts then robot.power.speed or 0 else 0
+end
+
+-- The share of its way that a boost has made after this share of its time.
+local function boostWent(share: number): number
+	share = math.clamp(share, 0, 1)
+	return BOOST_START * share + (BOOST_END - BOOST_START) / 2 * share * share
+end
+
+-- The speed of a boost in the `dt` seconds from `time` on, 0 when it is over. It goes equally far with steps of any length.
+function Fight.boostSpeed(robot: Robots.Robot, time: number, dt: number): number
+	local rules = robot.boost
+	return rules.distance * (boostWent((time + dt) / rules.time) - boostWent(time / rules.time)) / dt
+end
+
+-- The speed at the end of a boost.
+function Fight.boostEnd(robot: Robots.Robot): number
+	return BOOST_END * robot.boost.distance / robot.boost.time
+end
+
+-- How many boosts a mech has now, when all of them are loaded again at `full`: 1.5 is one, and half of the next.
+function Fight.boosts(robot: Robots.Robot, full: number, now: number): number
+	return math.max(robot.boost.count - math.max(full - now, 0) / robot.boost.reload, 0)
+end
+
+function Fight.mayBoost(robot: Robots.Robot, full: number, now: number): boolean
+	return Fight.boosts(robot, full, now) > 0.999
+end
+
+-- When all are loaded again after one more was used.
+function Fight.boosted(robot: Robots.Robot, full: number, now: number): number
+	return math.max(full, now) + robot.boost.reload
+end
+
+-- Where a boost goes: the way that is wished for, or back without one. The wish may come from a client.
+function Fight.boostWay(wish: unknown, root: CFrame): Vector3
+	if typeof(wish) == "Vector3" then
+		local flat = wish * FLAT
+		-- "Not a number" fails the comparisons.
+		if flat.Magnitude > 0.1 and flat.Magnitude < 10 then
+			return flat.Unit
+		end
+	end
+	return -root.LookVector
 end
 
 -- Half the width of a mech, for everything it can't walk through.

@@ -20,6 +20,7 @@ Lessons.list = {
 	{ id = "open", text = "OPEN YOUR CANNON", command = "Cannon" },
 	{ id = "shoot", text = "AIM AND SHOOT", command = "Attack", arrow = true },
 	{ id = "close", text = "CLOSE THE CANNON", command = "Cannon" },
+	{ id = "boost", text = "BOOST TO ANY SIDE", command = "Boost" },
 	{ id = "walk", text = "WALK TO THE ENEMY", arrow = true },
 	{ id = "punch", text = "PUNCH!", command = "Attack", arrow = true },
 	{ id = "shield", text = "RAISE YOUR SHIELD", command = "Shield", hold = true },

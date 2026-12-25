@@ -32,6 +32,10 @@ local HIDE_NEAR, HIDE_WAIT, HIDE_CLEAR = 70, 2.4, 32
 local BREAKS = 0.45
 -- How far ahead it looks for what stands in its way.
 local LOOK = 26
+-- How likely it is in one thought to boost while it rushes, compared with `boosts` of its level.
+local RUSH_BOOSTS = 0.12
+-- Nobody walks quicker than this. What is quicker is a boost, and that is over before a shot is there.
+local WALKS = 15
 
 local FLAT = Vector3.new(1, 0, 1)
 
@@ -67,6 +71,8 @@ type Data = {
 	waitUntil: number?,
 	-- Whether it breaks a cover that is in the way of this shot.
 	breaks: boolean,
+	-- It boosts away after its last punch.
+	leaves: boolean,
 }
 export type Brain = typeof(setmetatable({} :: Data, Brain))
 
@@ -96,6 +102,7 @@ function Brain.new(me: Fighter.Fighter, foe: Fighter.Fighter, level: Levels.Leve
 			cover = nil :: Field.Cover?,
 			waitUntil = nil :: number?,
 			breaks = false,
+			leaves = false,
 		} :: Data,
 		Brain
 	)
@@ -156,23 +163,52 @@ local function choose(self: Brain, distance: number, now: number)
 	end
 end
 
+-- A boost the way `wish`, around what stands there; to the other side when that would end at the wall.
+local function leap(self: Brain, wish: Vector3)
+	local me, field = self.me, self.me.ring.field
+	if not Fight.mayBoost(me.robot, me.boostFull, Clock.now()) then
+		return
+	end
+	local from, far = me.pilot.position, me.robot.boost.distance
+	local function outside(way: Vector3): number
+		return ((from + way * far - field.center) * FLAT).Magnitude - field.radius
+	end
+	local way = wish.Unit
+	if outside(way) > 0 then
+		local away = (self.foe.pilot.position - from) * FLAT
+		local across = away.Unit:Cross(Vector3.yAxis)
+		way = if outside(across) < outside(-across) then across else -across
+	end
+	me:dodge(Field.way(field, from, from + way * LOOK, Fight.thick(me.robot)))
+end
+
 -- What the enemy starts: shield up, out of the way, or nothing.
 local function defend(self: Brain, now: number, way: Vector3, distance: number)
 	local me, foe, level = self.me, self.foe, self.level
 	local punch, power = foe.punch, foe.power
+	local across = way:Cross(Vector3.yAxis) * (if math.random() < 0.5 then 1 else -1)
 	if punch and punch ~= self.seenPunch and now - punch.at > level.reaction then
 		self.seenPunch = punch
 		local hits = foe.robot.punch.hits
-		if distance < foe.robot.punch.reach + 5 and math.random() < level.blocks then
-			self.guardUntil = punch.at + hits[#hits] + 0.25 + math.random() * 0.5
+		if distance < foe.robot.punch.reach + 5 then
+			if math.random() < level.blocks then
+				self.guardUntil = punch.at + hits[#hits] + 0.25 + math.random() * 0.5
+			elseif math.random() < level.boosts then
+				leap(self, across * 0.6 - way)
+			end
 		end
 	end
 	if power and power ~= self.seenPower and now - power.at > level.reaction then
 		self.seenPower = power
 		local rules = foe.robot.power
 		local far = rules.reach + (rules.speed or 0) * (rules.till - rules.release)
-		if rules.kind ~= "fortress" and distance < far + 5 and math.random() < level.blocks then
-			self.guardUntil = power.at + rules.till + 0.2
+		if rules.kind ~= "fortress" and distance < far + 5 then
+			if math.random() < level.blocks then
+				self.guardUntil = power.at + rules.till + 0.2
+			elseif math.random() < level.boosts then
+				-- Out of a ring straight away, out of a breath or a dash to the side.
+				leap(self, if rules.kind == "nova" then -way else across)
+			end
 		end
 	end
 	local shot = foe.shot
@@ -188,8 +224,10 @@ local function defend(self: Brain, now: number, way: Vector3, distance: number)
 			if roll < level.blocksShot then
 				self.guardUntil = now + lands + 0.2
 			elseif roll < level.blocksShot + level.runs then
-				self.dodge = way:Cross(Vector3.yAxis) * (if math.random() < 0.5 then 1 else -1)
-				self.dodgeUntil = now + lands
+				self.dodge, self.dodgeUntil = across, now + lands
+				if math.random() < level.boosts then
+					leap(self, across)
+				end
 			end
 		end
 	end
@@ -305,8 +343,10 @@ local function think(self: Brain, now: number)
 			self.lead = self.level.leadLeast + math.random() * (self.level.leadMost - self.level.leadLeast)
 			self.miss = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 2 * self.level.miss
 		else
-			local quick = math.min(foe.pilot:velocity().Magnitude / 8, 1)
-			local ahead = foe.pilot:velocity() * (me.robot.shot.charge * self.lead)
+			local velocity = foe.pilot:velocity()
+			local quick = math.min(velocity.Magnitude / 8, 1)
+			velocity *= math.min(WALKS / math.max(velocity.Magnitude, 0.01), 1)
+			local ahead = velocity * (me.robot.shot.charge * self.lead)
 			me:aimAt(foe.pilot.position + ahead + self.miss * quick)
 			if wall and not self.breaks then
 				me.firing = false
@@ -323,6 +363,9 @@ local function think(self: Brain, now: number)
 		me.aim = foe.pilot.position
 		if distance > math.max(me.robot.punch.reach - PUNCH_ROOM, Fight.apart(me.robot, foe.robot) + 1) then
 			me.move = toFoe
+			if distance > me.robot.punch.reach + PUNCH_ROOM and math.random() < self.level.boosts * RUSH_BOOSTS then
+				leap(self, toFoe)
+			end
 			self.strikeAt = math.max(self.strikeAt, now + math.random() * 0.35)
 		else
 			walk(self, across * 0.4)
@@ -339,6 +382,7 @@ local function think(self: Brain, now: number)
 				if self.left <= 0 then
 					if math.random() < 0.6 then
 						self.plan, self.left, self.planUntil = "back", 1, now + 3.2
+						self.leaves = math.random() < self.level.boosts
 					elseif math.random() < 0.5 then
 						self.guardUntil = now + 1.7 + math.random() * 0.5
 						self.planUntil = 0
@@ -370,6 +414,10 @@ local function think(self: Brain, now: number)
 		end
 	elseif not me.punch then
 		walk(self, across * 0.5 - way)
+		if self.leaves and distance < NEAR then
+			self.leaves = false
+			leap(self, across * 0.5 - way)
+		end
 	end
 end
 

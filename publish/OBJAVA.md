@@ -34,6 +34,7 @@ CONTROLS
 WASD – walk
 Left click – punch or shoot
 Right click – shield
+Space – boost to any side
 C – open and close the cannon
 R – power
 V – cockpit view

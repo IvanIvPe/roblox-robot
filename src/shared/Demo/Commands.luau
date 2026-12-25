@@ -15,7 +15,7 @@ export type Command = {
 	inside: Enum.KeyCode?,
 	-- Works as long as it is pressed, and goes with the helm instead of its own message.
 	hold: boolean?,
-	-- Only on this client: fires the event with this name in Helm.
+	-- Fires the event with this name in Helm on this client, instead of telling the server.
 	fires: string?,
 	-- Only there while the player has the attribute with this name.
 	needs: string?,
@@ -49,6 +49,7 @@ Commands.list = {
 		hold = true,
 	},
 	{ name = "Power", text = "Power", key = Key.R, pad = Key.ButtonR1, places = INSIDE },
+	{ name = "Boost", text = "Boost", key = Key.Space, pad = Key.ButtonA, places = INSIDE, fires = "boost" },
 	{
 		name = "Cannon",
 		text = "Open cannon",

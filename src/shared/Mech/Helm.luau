@@ -17,6 +17,15 @@ local Helm = {
 	-- The open cannon points at the crosshair and may fire.
 	ready = false,
 
+	-- Fire it for a boost to where the driver walks. Puppet says every frame whether the mech may, and how many it has (see
+	-- Fight.boosts); then `way` is where it goes, and Puppet starts it at once.
+	boost = Instance.new("BindableEvent"),
+	mayBoost = false,
+	boosts = 0,
+	way = nil :: Vector3?,
+	-- How much of a boost is still felt, 1 when it begins.
+	rush = 0,
+
 	-- Fire it to open the screen where the player chooses a robot; `choosing` is true while that is open.
 	choose = Instance.new("BindableEvent"),
 	choosing = false,

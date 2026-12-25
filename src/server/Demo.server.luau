@@ -412,7 +412,8 @@ commandRemote.OnServerEvent:Connect(function(player, name, wish)
 	elseif name == "Leave" then
 		-- Getting out right after a punch must work, also during the countdown.
 		drop(player)
-	elseif not hurried(player, "command", COOLDOWN) then
+	elseif not hurried(player, if name == "Boost" then name else "command", COOLDOWN) then
+		-- A punch right after a boost must not get lost.
 		room:command(player, name, wish)
 	end
 end)

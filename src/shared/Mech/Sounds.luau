@@ -59,6 +59,8 @@ local LIST: { [string]: Entry } = {
 	Flame = { id = 9114554567, from = 0, volume = 0.9, speed = 0.85, fade = 0.25 },
 	Dash = { id = 9120747983, from = 0.42, volume = 1.4, speed = 1 },
 	Fortress = { id = 9117297453, from = 0.38, volume = 2.8, speed = 0.85 },
+	-- The jets of a boost, short: the fire again, higher
+	Boost = { id = 9114554567, from = 0, volume = 0.55, speed = 1.5, fade = 0.22, lasts = 0.26 },
 	-- What a hit leaves behind. Electric Zaps 4, Fire Burst 9 (its tail)
 	Zap = { id = 9114277338, from = 0.14, volume = 2.8, speed = 1 },
 	Burn = { id = 9114429860, from = 1.4, volume = 1.2, speed = 0.85, fade = 0.5 },
@@ -181,13 +183,13 @@ function Sounds.level(voice: Voice, strength: number)
 	end
 end
 
--- `strength` 0 to 1. Never twice exactly the same.
-function Sounds.play(voice: Voice, strength: number?)
+-- `strength` 0 to 1, `pitch` 1 is as in the list. Never twice exactly the same.
+function Sounds.play(voice: Voice, strength: number?, pitch: number?)
 	local entry, player = voice.entry, voice.player
 	voice.stopping += 1
 	player:Stop()
 	player.Volume = math.min(entry.volume * (strength or 1), 3)
-	player.PlaybackSpeed = entry.speed * (if entry.exact then 1 else 0.95 + math.random() * 0.1)
+	player.PlaybackSpeed = entry.speed * (pitch or 1) * (if entry.exact then 1 else 0.95 + math.random() * 0.1)
 	player.TimePosition = entry.from
 	player:Play()
 	if entry.lasts then

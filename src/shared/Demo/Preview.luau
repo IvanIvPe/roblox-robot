@@ -22,6 +22,8 @@ type Moment = {
 	target: Vector3?,
 	punch: boolean?,
 	power: boolean?,
+	-- The way it goes, flat and 1 long.
+	boost: Vector3?,
 	hurt: Vector3?,
 	guard: boolean?,
 	down: boolean?,
@@ -67,6 +69,7 @@ function Preview.strip(
 	local punchedAt: number?, poweredAt: number?
 	local guard, down, cheer = false, false, false
 	local target: Vector3?
+	local boostedAt: number?, way: Vector3?
 	local time, dt = 0, 1 / 60
 	local report = {}
 
@@ -95,12 +98,23 @@ function Preview.strip(
 					if command.power then
 						poweredAt = time
 					end
+					if command.boost then
+						boostedAt, way = time, command.boost
+					end
 					if command.hurt then
 						motion:hurt(pilot:root(), command.hurt, 1)
 					end
 				end
 			end
-			pilot:step(dt, goal, cannon, nil, FIELD)
+			local boost = if boostedAt and time - boostedAt < robot.boost.time then time - boostedAt else nil
+			if boost then
+				local order = { move = Vector3.zero, cannon = cannon, guard = guard, boost = boost, way = way }
+				pilot:drive(dt, order, FIELD)
+				-- It stays where that has brought it.
+				goal = pilot:root()
+			else
+				pilot:step(dt, goal, cannon, nil, FIELD)
+			end
 			pose = motion:step(dt, {
 				root = Pose.scaled(pilot:root(), 1 / size),
 				velocity = pilot:velocity() / size,
@@ -110,6 +124,7 @@ function Preview.strip(
 				charge = 0,
 				punch = if punchedAt and time - punchedAt < robot.punch.length then time - punchedAt else nil,
 				power = if poweredAt and time - poweredAt < robot.power.length then time - poweredAt else nil,
+				boost = if boost then way else nil,
 				guard = guard,
 				down = down,
 				cheer = cheer,
