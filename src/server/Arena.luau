@@ -24,8 +24,6 @@ type Data = {
 	at: CFrame,
 	model: Model,
 	covers: { Model },
-	-- Where the first and the second mech start, looking at each other.
-	homes: { CFrame },
 }
 export type Arena = typeof(setmetatable({} :: Data, Arena))
 
@@ -88,16 +86,11 @@ function Arena.new(ground: CFrame): Arena
 	CollectionService:AddTag(model, Plan.TAG)
 	model.Parent = workspace
 
-	local first, second = at * CFrame.new(-Plan.HALF, 0, 0), at * CFrame.new(Plan.HALF, 0, 0)
 	return setmetatable(
 		{
 			at = at,
 			model = model,
 			covers = covers,
-			homes = {
-				CFrame.lookAt(first.Position, second.Position),
-				CFrame.lookAt(second.Position, first.Position),
-			},
 		} :: Data,
 		Arena
 	)

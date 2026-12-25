@@ -26,7 +26,8 @@ local LATEST = 0.2
 type Fired = { at: number, target: Vector3, flight: number, gone: boolean }
 -- `done` counts the hits it has already made.
 type Punch = { at: number, stepped: boolean, done: number }
-type Power = { at: number, done: number }
+-- `struck`: whom a dash has hit already.
+type Power = { at: number, done: number, struck: { [any]: boolean } }
 type Boost = { at: number, way: Vector3 }
 type Data = {
 	-- Carries the attributes for the clients. On the server there is no model, only numbers.
@@ -34,8 +35,11 @@ type Data = {
 	robot: Robots.Robot,
 	pilot: Pilot.Pilot,
 	ring: Ring.Ring,
-	-- The other mech, and whether hits take health now or are only felt.
-	foe: any,
+	-- Everybody on the other side and on its own one, and whether hits take health now or are only felt. `hunts` is the enemy that the
+	-- computer in it goes for.
+	foes: { any },
+	mates: { any },
+	hunts: any,
 	counts: boolean,
 
 	-- With `driven` it goes where `move` says, otherwise it walks to `goal`.
@@ -72,6 +76,8 @@ type Data = {
 	energy: number,
 	energyWait: number,
 	health: number,
+	-- The health it starts with.
+	full: number,
 	-- Damage never takes the health below this: 0, more in the training.
 	least: number,
 	-- Hits that were felt, by kind, and blows that the shield stopped. For the training.
@@ -95,7 +101,10 @@ export type Fighter = typeof(setmetatable({} :: Data, Fighter))
 
 local function nothing() end
 
-function Fighter.new(model: Instance, robot: Robots.Robot, home: CFrame, ring: Ring.Ring): Fighter
+-- `most`: with this share of the usual health.
+function Fighter.new(model: Instance, robot: Robots.Robot, home: CFrame, ring: Ring.Ring, most: number?): Fighter
+	local full = math.round(robot.health * (most or 1))
+	model:SetAttribute("Full", full)
 	model:SetAttribute("FieldCenter", ring.field.center)
 	model:SetAttribute("FieldRadius", ring.field.radius)
 	model:SetAttribute("FieldWall", ring.field.wall)
@@ -105,7 +114,9 @@ function Fighter.new(model: Instance, robot: Robots.Robot, home: CFrame, ring: R
 			robot = robot,
 			pilot = Pilot.new(home, robot),
 			ring = ring,
-			foe = nil :: any,
+			foes = {},
+			mates = {},
+			hunts = nil :: any,
 			counts = false,
 			driven = false,
 			move = Vector3.zero,
@@ -130,7 +141,8 @@ function Fighter.new(model: Instance, robot: Robots.Robot, home: CFrame, ring: R
 			guard = false,
 			energy = Fight.ENERGY,
 			energyWait = 0,
-			health = robot.health,
+			health = full,
+			full = full,
 			least = 0,
 			felt = { punch = 0, shot = 0, power = 0, wall = 0 },
 			blocked = 0,
@@ -250,7 +262,7 @@ function Fighter.special(self: Fighter)
 	local now = Clock.now()
 	if now >= self.powerAgain and free(self, "power") then
 		self.next = nil
-		self.power = { at = now, done = 0 }
+		self.power = { at = now, done = 0, struck = {} }
 		self.powerAgain = now + self.robot.power.cooldown
 		self.tell("Act", "Power", now)
 		self:publish()
@@ -294,9 +306,21 @@ function Fighter.revive(self: Fighter)
 	if self.down then
 		self.pilot:shove(Vector3.zero, Fight.RISE)
 	end
-	self.health, self.energy, self.down, self.cheer = self.robot.health, Fight.ENERGY, false, false
+	self.health, self.energy, self.down, self.cheer = self.full, Fight.ENERGY, false, false
 	self.chillUntil, self.burning, self.fortressUntil, self.boostFull = 0, 0, 0, 0
 	self.powerAgain = Clock.now() + self.robot.power.cooldown * Fight.POWER_START
+	self:publish()
+end
+
+-- Between two waves: gets this share of its health back; one that lies on the ground gets up with `up`.
+function Fighter.mend(self: Fighter, share: number, up: number)
+	if self.down then
+		self.pilot:shove(Vector3.zero, Fight.RISE)
+		self.down, self.health = false, self.full * up
+	else
+		self.health = math.min(self.health + self.full * share, self.full)
+	end
+	self.energy, self.burning = Fight.ENERGY, 0
 	self:publish()
 end
 
@@ -435,9 +459,9 @@ local function updatePunch(self: Fighter, now: number)
 	local moment = rules.hits[punch.done + 1]
 	if moment and time >= moment then
 		punch.done += 1
-		local foe, root = self.foe, self.pilot:root()
+		local root = self.pilot:root()
 		self.ring:strike(root, rules.reach, rules.arc, rules.damage)
-		if foe then
+		for _, foe in self.foes do
 			foe:meet(function()
 				if Fight.reaches(root, foe.pilot.position, rules.reach, rules.arc) then
 					foe:hurt({
@@ -457,6 +481,32 @@ local function updatePunch(self: Fighter, now: number)
 	end
 end
 
+-- Whether the power, let out on `root`, gets to this enemy.
+local function reached(self: Fighter, root: CFrame, foe: any): boolean
+	local rules = self.robot.power
+	return Fight.reaches(root, foe.pilot.position, rules.reach, rules.arc)
+		-- The breath does not go through a cover.
+		and not (rules.kind == "inferno" and Field.blocked(self.ring.field, root.Position, foe.pilot.position))
+end
+
+local function burst(self: Fighter, root: CFrame, foe: any)
+	local rules = self.robot.power
+	foe:meet(function()
+		-- The dash has touched it already.
+		if rules.kind == "dash" or reached(self, root, foe) then
+			foe:hurt({
+				kind = "power",
+				damage = rules.damage,
+				from = root.Position,
+				push = rules.push,
+				stun = rules.stun,
+				chill = rules.chill,
+				burn = rules.burn,
+			})
+		end
+	end)
+end
+
 local function updatePower(self: Fighter, now: number)
 	local power, rules = self.power, self.robot.power
 	if not power then
@@ -469,38 +519,24 @@ local function updatePower(self: Fighter, now: number)
 			self.fortressUntil = now + (rules.lasts or 0)
 			self:publish()
 		end
-	elseif power.done < rules.hits and time >= rules.release and time < rules.till + 0.1 then
-		-- Several hits are spread over the time it acts. The dash hits as soon as it is there.
-		local due = rules.release + power.done * (rules.till - rules.release) / rules.hits
-		local foe = self.foe
+	elseif time >= rules.release and time < rules.till + 0.1 then
 		local root = self.pilot:root()
-		local dash = rules.kind == "dash"
-		local function reached(): boolean
-			return foe ~= nil
-				and Fight.reaches(root, foe.pilot.position, rules.reach, rules.arc)
-				-- The breath does not go through a cover.
-				and not (rules.kind == "inferno" and Field.blocked(self.ring.field, root.Position, foe.pilot.position))
-		end
-		if time >= due and not dash then
-			self.ring:strike(root, rules.reach, rules.arc, rules.damage)
-		end
-		if time >= due and (not dash or reached()) then
-			power.done += 1
-			if foe then
-				foe:meet(function()
-					-- The dash has touched it already.
-					if dash or reached() then
-						foe:hurt({
-							kind = "power",
-							damage = rules.damage,
-							from = root.Position,
-							push = rules.push,
-							stun = rules.stun,
-							chill = rules.chill,
-							burn = rules.burn,
-						})
-					end
-				end)
+		if rules.kind == "dash" then
+			-- It hits everybody once, as soon as it is there.
+			for _, foe in self.foes do
+				if not power.struck[foe] and reached(self, root, foe) then
+					power.struck[foe], power.done = true, 1
+					burst(self, root, foe)
+				end
+			end
+		elseif power.done < rules.hits then
+			-- Several hits are spread over the time it acts.
+			if time >= rules.release + power.done * (rules.till - rules.release) / rules.hits then
+				power.done += 1
+				self.ring:strike(root, rules.reach, rules.arc, rules.damage)
+				for _, foe in self.foes do
+					burst(self, root, foe)
+				end
 			end
 		end
 	end
@@ -514,13 +550,13 @@ local function updatePower(self: Fighter, now: number)
 end
 
 local function land(self: Fighter, center: Vector3)
-	local rules, foe = self.robot.shot, self.foe
+	local rules = self.robot.shot
 	for i, cover in self.ring.covers do
 		self.ring:hurt(i, Fight.shotDamage(rules, center, cover.position), center)
 	end
 	-- Felt from where it was shot, so that a shield in front helps.
 	local from = self.pilot.position
-	if foe then
+	for _, foe in self.foes do
 		foe:meet(function()
 			local damage = Fight.shotDamage(rules, center, foe.pilot.position)
 			if damage > 0 then
@@ -537,6 +573,18 @@ local function land(self: Fighter, center: Vector3)
 			end
 		end)
 	end
+end
+
+-- The enemy that a shot on the ground at `target` hits best. Puppet works out the same.
+local function victim(self: Fighter, target: Vector3): any
+	local best: any, most = nil, 0
+	for _, foe in self.foes do
+		local damage = if foe.down then 0 else Fight.shotDamage(self.robot.shot, target, foe.pilot.position)
+		if damage > most then
+			best, most = foe, damage
+		end
+	end
+	return best
 end
 
 local function updateShot(self: Fighter, now: number)
@@ -567,10 +615,9 @@ local function updateShot(self: Fighter, now: number)
 		if not shot.gone then
 			-- Now it is clear what stands in its way.
 			shot.gone = true
-			local foe = self.foe
-			local hits = foe and Fight.shotDamage(self.robot.shot, shot.target, foe.pilot.position) > 0
+			local foe = victim(self, shot.target)
 			local from = Shot.muzzle(self.robot, self.pilot:root())
-			local stopped = Shot.stopped(self.ring.field, from, if hits then foe.pilot.position else shot.target)
+			local stopped = Shot.stopped(self.ring.field, from, if foe then foe.pilot.position else shot.target)
 			if stopped then
 				shot.target = stopped
 				shot.flight = ((stopped - from) * Vector3.new(1, 0, 1)).Magnitude / Shot.SPEED

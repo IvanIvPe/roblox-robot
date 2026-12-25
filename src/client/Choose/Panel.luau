@@ -1,7 +1,7 @@
 --!strict
 -- What lies over the hangar: four cards at the bottom left, one plate on the right with the big button and an X, above the
--- cards the paints of the robot (Colors), and at the top whom to fight: the computer or a real player. For the computer the
--- plate shows the robot, the enemy and the level, for a player the list or the lobby (Rivals). It only draws and says what
+-- cards the paints of the robot (Colors), and at the top whom to fight, the computer or real players, with the game (Modes) below. For the
+-- computer the plate shows the robot, the enemy and the level, for players the list or the lobby (Rivals). It only draws and says what
 -- was pressed; init.client decides what happens.
 -- Everything is measured for a small phone in landscape; one number makes it larger on a big screen.
 
@@ -10,6 +10,8 @@ local TweenService = game:GetService("TweenService")
 
 local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
 local Levels = require(Mech:WaitForChild("Levels"))
+local Modes = require(Mech:WaitForChild("Modes"))
+local Points = require(Mech:WaitForChild("Points"))
 local Robots = require(Mech:WaitForChild("Robots"))
 
 local Colors = require(script.Parent:WaitForChild("Colors"))
@@ -24,7 +26,7 @@ local INK, SNOW, NAVY, MIST, EMPTY = Draw.INK, Draw.SNOW, Draw.NAVY, Draw.MIST, 
 local BLACK, BOLD, MEDIUM = Draw.BLACK, Draw.BOLD, Draw.MEDIUM
 local corner, border, frame, text, put, shine, button =
 	Draw.corner, Draw.border, Draw.frame, Draw.text, Draw.put, Draw.shine, Draw.button
-local RED = Color3.fromRGB(255, 92, 78)
+local RED, GOLD = Color3.fromRGB(255, 92, 78), Color3.fromRGB(255, 200, 70)
 
 -- The screen that everything is measured for, and how much larger or smaller it may get.
 local HOLD_X, HOLD_Y = 667, 324
@@ -41,10 +43,13 @@ local RISE = 6
 -- The cards with that, and with the line of help above them.
 local HELP = 22
 local SHELF = CARD_HEIGHT + RISE + HELP
-local TAB_WIDTH, TAB_HEIGHT = 138, 38
+local TAB_WIDTH, TAB_HEIGHT = 138, 32
+-- The games below them.
+local CHIP_HEIGHT = 26
 local QUICK = TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
 type Card = { button: TextButton, line: UIStroke, label: TextLabel, shade: Frame, x: number, word: string }
+type Tab = { button: TextButton, line: UIStroke, label: TextLabel }
 export type Events = {
 	pick: (id: string) -> (),
 	paint: (id: string) -> (),
@@ -52,8 +57,9 @@ export type Events = {
 	-- The next enemy, and the next level of the computer.
 	enemy: () -> (),
 	level: () -> (),
-	-- Whom to fight, a press on another player, and out of the lobby.
+	-- Whom to fight, which game, a press on another player, and out of the lobby.
 	tab: (players: boolean) -> (),
+	mode: (id: string) -> (),
 	rival: (row: People.Row) -> (),
 	leave: () -> (),
 	fight: () -> (),
@@ -79,14 +85,19 @@ type Data = {
 	moves: { TextLabel },
 	power: TextLabel,
 	stripe: Frame,
+	enemyWord: TextLabel,
 	enemy: TextLabel,
+	enemyButton: TextButton,
 	level: TextLabel,
+	levelButton: TextButton,
 	-- Everything on the plate that is about the robot and the computer.
 	details: Frame,
 	computer: { TextButton },
 	rivals: Rivals.Rivals,
 	tabs: Frame,
-	tabButtons: { [View]: { button: TextButton, line: UIStroke, label: TextLabel } },
+	tabButtons: { [View]: Tab },
+	chips: { [string]: Tab },
+	modeText: TextLabel,
 	view: View,
 	-- For the first visit: only the robots and the big button, and what to do in big words.
 	simple: boolean,
@@ -228,7 +239,7 @@ function Panel.new(events: Events): Panel
 	-- The computer: a press on its robot or on its level brings the next one.
 	local row = tall - PAD - 2 * TOUCH - 3
 	local half = (inner - GAP) / 2
-	local function pick(i: number, id: string, word: string, pressed: () -> ()): (TextButton, TextLabel)
+	local function pick(i: number, id: string, word: string, pressed: () -> ()): (TextButton, TextLabel, TextLabel)
 		local new = button(details, PAD + (i - 1) * (half + GAP), row, half, TOUCH, NAVY)
 		new.Name = id
 		border(new, EMPTY, 2)
@@ -241,33 +252,52 @@ function Panel.new(events: Events): Panel
 			put(label, 0, if k == 1 then 4 else 21, half, 18)
 		end
 		new.Activated:Connect(pressed)
-		return new, value
+		return new, value, top
 	end
-	local enemyButton, enemy = pick(1, "Enemy", "ENEMY", events.enemy)
+	local enemyButton, enemy, enemyWord = pick(1, "Enemy", "ENEMY", events.enemy)
 	local levelButton, level = pick(2, "Level", "LEVEL", events.level)
-	local rivals = Rivals.new(plate, PAD, inner, row + TOUCH, events.rival, events.leave)
+	local rivals = Rivals.new(plate, PAD, inner, row + TOUCH, events.rival, events.level, events.leave)
 
 	-- Whom to fight, at the top in the middle of the free part of the screen.
-	local tabs = frame(gui, 0, 0, 2 * TAB_WIDTH + GAP, TAB_HEIGHT)
+	local across = 2 * TAB_WIDTH + GAP
+	local tabs = frame(gui, 0, 0, across, TAB_HEIGHT + GAP + CHIP_HEIGHT + 18)
 	tabs.Name = "Tabs"
 	tabs.AnchorPoint = Vector2.new(0.5, 0)
 	local tabScale = Instance.new("UIScale")
 	tabScale.Parent = tabs
 	table.insert(scales, tabScale)
-	local tabButtons = {}
-	for i, view in { "computer", "players" } :: { View } do
-		local new = button(tabs, (i - 1) * (TAB_WIDTH + GAP), 0, TAB_WIDTH, TAB_HEIGHT, INK)
-		new.Name = if i == 1 then "VsComputer" else "VsPlayers"
+	local function tab(x: number, y: number, w: number, h: number, size: number, id: string, word: string): Tab
+		local new = button(tabs, x, y, w, h, INK)
+		new.Name = id
 		new.BackgroundTransparency = 0.12
-		local label = text(new, 15, BLACK, SNOW)
+		local label = text(new, size, BLACK, SNOW)
 		label.TextXAlignment = Enum.TextXAlignment.Center
 		label.Size = UDim2.fromScale(1, 1)
-		label.Text = if i == 1 then "VS COMPUTER" else "VS PLAYER"
-		tabButtons[view] = { button = new, line = border(new, EMPTY, 2), label = label }
-		new.Activated:Connect(function()
-			events.tab(i == 2)
+		label.Text = word
+		return { button = new, line = border(new, EMPTY, 2), label = label }
+	end
+	local tabButtons: { [View]: Tab } = {
+		computer = tab(0, 0, TAB_WIDTH, TAB_HEIGHT, 15, "VsComputer", "VS COMPUTER"),
+		players = tab(TAB_WIDTH + GAP, 0, TAB_WIDTH, TAB_HEIGHT, 15, "VsPlayers", "WITH PLAYERS"),
+	}
+	for view, each in tabButtons do
+		each.button.Activated:Connect(function()
+			events.tab(view == "players")
 		end)
 	end
+	local chips: { [string]: Tab } = {}
+	local chip = (across - (#Modes.list - 1) * GAP) / #Modes.list
+	for i, mode in Modes.list do
+		local new = tab((i - 1) * (chip + GAP), TAB_HEIGHT + GAP, chip, CHIP_HEIGHT, 13, mode.id, mode.name)
+		new.button.Activated:Connect(function()
+			events.mode(mode.id)
+		end)
+		chips[mode.id] = new
+	end
+	local modeText = text(tabs, 14, BLACK, SNOW)
+	modeText.Name = "ModeText"
+	modeText.TextXAlignment = Enum.TextXAlignment.Center
+	put(modeText, 0, TAB_HEIGHT + GAP + CHIP_HEIGHT + 3, across, 16)
 
 	local fight = button(plate, PAD, tall - PAD - TOUCH + 3, inner, TOUCH, SNOW)
 	fight.Name = "Fight"
@@ -367,13 +397,18 @@ function Panel.new(events: Events): Panel
 			moves = moves,
 			power = power,
 			stripe = stripe,
+			enemyWord = enemyWord,
 			enemy = enemy,
+			enemyButton = enemyButton,
 			level = level,
+			levelButton = levelButton,
 			details = details,
 			computer = { enemyButton, levelButton },
 			rivals = rivals,
 			tabs = tabs,
 			tabButtons = tabButtons,
+			chips = chips,
+			modeText = modeText,
 			view = "computer" :: View,
 			simple = false,
 			heading = heading,
@@ -486,12 +521,40 @@ function Panel.simplify(self: Panel, simple: boolean)
 	self:arrange()
 end
 
--- What the computer gets. `robot` nil is a random one.
-function Panel.against(self: Panel, robot: Robots.Robot?, level: Levels.Level)
-	self.enemy.Text = if robot then string.upper(robot.id) else "RANDOM"
-	self.enemy.TextColor3 = if robot then robot.bar else SNOW
-	self.level.Text = string.upper(level.id)
-	self.level.TextColor3 = level.color
+local function light(self: Panel, tab: Tab, on: boolean)
+	tab.button.BackgroundColor3 = if on then INK:Lerp(self.chosen.bar, 0.45) else INK
+	tab.line.Color = if on then self.chosen.bar else EMPTY
+	tab.line.Thickness = if on then 3 else 2
+	tab.label.TextColor3 = if on then SNOW else MIST
+end
+
+-- The game, and what the computer gets in it. `robot` nil is a random one. `key` changes the game.
+function Panel.against(
+	self: Panel,
+	mode: Modes.Mode,
+	robot: Robots.Robot?,
+	level: Levels.Level,
+	save: Points.Save?,
+	key: string
+)
+	for id, chip in self.chips do
+		light(self, chip, id == mode.id)
+	end
+	self.modeText.Text = if key ~= "" then `{mode.text}  {key}` else mode.text
+	local word, value, color =
+		"ENEMY", if robot then string.upper(robot.id) else "RANDOM", if robot then robot.bar else SNOW
+	if mode.id == "teams" then
+		word, value, color = "YOUR FRIEND", "COMPUTER", SNOW
+	elseif mode.id == "waves" then
+		word, value, color = "YOUR BEST", if save and save.Waves > 0 then `WAVE {save.Waves}` else "-", GOLD
+	elseif mode.id == "cup" then
+		word, value, color = "CUPS WON", tostring(if save then save.Cups else 0), GOLD
+	end
+	self.enemyWord.Text, self.enemy.Text, self.enemy.TextColor3 = word, value, color
+	self.enemyButton.AutoButtonColor = mode.id == "duel"
+	self.level.Text = if mode.levels then string.upper(level.id) else "RISES"
+	self.level.TextColor3 = if mode.levels then level.color else SNOW
+	self.levelButton.AutoButtonColor = mode.levels
 end
 
 -- What the plate is about, and what the big button says (`call`).
@@ -499,11 +562,7 @@ function Panel.turnTo(self: Panel, view: View, call: string)
 	self.view, self.call = view, call
 	self.details.Visible, self.rivals.frame.Visible = view == "computer", view ~= "computer"
 	for each, tab in self.tabButtons do
-		local on = each == view or each == "players" and view == "lobby"
-		tab.button.BackgroundColor3 = if on then INK:Lerp(self.chosen.bar, 0.45) else INK
-		tab.line.Color = if on then self.chosen.bar else EMPTY
-		tab.line.Thickness = if on then 3 else 2
-		tab.label.TextColor3 = if on then SNOW else MIST
+		light(self, tab, each == view or each == "players" and view == "lobby")
 	end
 end
 

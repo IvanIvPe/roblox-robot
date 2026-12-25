@@ -1,5 +1,5 @@
 --!strict
--- The camera of the arena for players who don't fight: it stands beside the two mechs, goes with them, and looks over the
+-- The camera of the arena for players who don't fight: it stands beside the mechs, goes with them, and looks over the
 -- covers. The button "Watch" starts and stops it (`Helm.watch`), and so does the list of players for a fight of theirs.
 
 local Players = game:GetService("Players")
@@ -49,19 +49,22 @@ local function blend(rate: number, dt: number): number
 	return 1 - math.exp(-rate * dt)
 end
 
--- Where the two are: the middle between them, and the way from one to the other.
+-- Where the two sides are: the middle between them, and the way from one to the other. With several mechs on a side the middle of
+-- those that stand.
 local function pair(): (Vector3?, Vector3)
-	local first: Vector3?, second: Vector3?
+	local sums = { [-1] = Vector3.zero, [1] = Vector3.zero }
+	local counts = { [-1] = 0, [1] = 0 }
 	for model, pilot in Puppet.mechs do
-		if model:GetAttribute("Side") == -1 then
-			first = pilot.position
-		else
-			second = pilot.position
-		end
+		local side = model:GetAttribute("Side") :: number
+		-- Somebody who lies there counts only as long as there is nobody else.
+		local weight = if model:GetAttribute("Down") then 0.001 else 1
+		sums[side] += pilot.position * weight
+		counts[side] += weight
 	end
-	if not first or not second then
+	if counts[-1] == 0 or counts[1] == 0 then
 		return nil, Vector3.zero
 	end
+	local first, second = sums[-1] / counts[-1], sums[1] / counts[1]
 	return (first + second) / 2, (second - first) * FLAT
 end
 
@@ -146,7 +149,8 @@ local seen = player:GetAttribute("MechRoom")
 player:GetAttributeChangedSignal("MechRoom"):Connect(function()
 	local old = seen
 	seen = player:GetAttribute("MechRoom")
-	if Helm.watching and old ~= SHOW and seen == SHOW then
+	-- In a cup there is another one soon, or its end.
+	if Helm.watching and old ~= SHOW and seen == SHOW and not player:GetAttribute("MechCup") then
 		stop()
 		Helm.choose:Fire()
 	end

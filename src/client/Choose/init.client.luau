@@ -1,7 +1,7 @@
 --!strict
--- The screen where the player chooses a robot and whom to fight: the computer with its robot and level, or a real player, by
--- a challenge or in a lobby (server/Hall). It opens once by itself when the player has arrived, when `Helm.choose` fires, and
--- after a match against a player: both are in the lobby then. While it is open `Helm.choosing` is true, the camera is in the
+-- The screen where the player chooses a robot, the game (Modes) and whom to play it with: the computer with its robot and level, or real
+-- players, by a challenge or in a lobby (server/Hall). It opens once by itself when the player has arrived, when `Helm.choose` fires,
+-- after a game with players, who are in the lobby then, and after the waves and a cup. While it is open `Helm.choosing` is true, the camera is in the
 -- hangar of Stage and the character stands still. It closes with the X, or when this player drives a mech.
 
 local GuiService = game:GetService("GuiService")
@@ -24,6 +24,7 @@ local Light = require(Shared:WaitForChild("Arena"):WaitForChild("Light"))
 local Mech = Shared:WaitForChild("Mech")
 local Helm = require(Mech:WaitForChild("Helm"))
 local Levels = require(Mech:WaitForChild("Levels"))
+local Modes = require(Mech:WaitForChild("Modes"))
 local Paints = require(Mech:WaitForChild("Paints"))
 local Points = require(Mech:WaitForChild("Points"))
 local Robots = require(Mech:WaitForChild("Robots"))
@@ -76,6 +77,8 @@ local shownReady = false
 -- 0 is a random enemy.
 local enemy = 0
 local level = table.find(Levels.list, Levels.usual) or 1
+-- The game, in Modes.list.
+local mode = 1
 -- The player wants to fight a real player, and the one in the list that the keys are on.
 local players = false
 local rival: Player?
@@ -123,8 +126,41 @@ local function view(): Panel.View
 	return if People.doing(player) == "lobby" then "lobby" elseif players and not fresh then "players" else "computer"
 end
 
+-- The game that is on the screen: in a lobby that of the lobby. New players begin with a duel.
+local function playing(): Modes.Mode
+	return if view() == "lobby" then People.game(player) elseif fresh then Modes.usual else Modes.list[mode]
+end
+
+-- Whether this player may change the game of the lobby.
+local function hosts(): boolean
+	return People.lobby()[1] == player
+end
+
+local function against()
+	local input = UserInputService.PreferredInput
+	local key = if input == Enum.PreferredInput.KeyboardAndMouse
+		then "[M]"
+		elseif input == Enum.PreferredInput.Gamepad then `[{padKey(Enum.KeyCode.ButtonL3)}]`
+		else ""
+	local may = view() ~= "lobby" or hosts()
+	panel:against(playing(), Robots.list[enemy], Levels.list[level], Mine.save, if may then key else "")
+end
+
+-- Is every robot there that the button FIGHT needs? The computers of the bigger games can be any of them.
+local function complete(): boolean
+	local now = view()
+	if now == "computer" and playing().id ~= "duel" or now == "lobby" then
+		for _, robot in Robots.list do
+			if not templates[robot.id] then
+				return false
+			end
+		end
+	end
+	return templates[chosen.id] ~= nil
+end
+
 local function refresh()
-	local ready = templates[chosen.id] ~= nil
+	local ready = complete()
 	local waits = view() == "lobby" and player:GetAttribute("MechReady") == true
 	panel:turn(if busy then "starting" elseif not ready then "building" elseif waits then "waiting" else "ready")
 end
@@ -271,10 +307,15 @@ local function saveChanged()
 				level = i
 			end
 		end
+		for i, each in Modes.list do
+			if each.id == save.Mode then
+				mode = i
+			end
+		end
 		paint = Points.wearing(save, chosen.id)
-		panel:against(Robots.list[enemy], Levels.list[level])
 	end
 	present()
+	against()
 	refresh()
 end
 
@@ -308,21 +349,12 @@ local function changeEnemy(way: number)
 		-- The list goes down, the enemies go up.
 		changeRival(-way)
 		return
-	elseif busy or fresh or view() ~= "computer" then
+	elseif busy or fresh or view() ~= "computer" or playing().id ~= "duel" then
 		return
 	end
 	enemy = (enemy + way) % (#Robots.list + 1)
 	Sounds.play(tick)
-	panel:against(Robots.list[enemy], Levels.list[level])
-end
-
-local function changeLevel(way: number)
-	if busy or fresh or view() ~= "computer" then
-		return
-	end
-	level = (level - 1 + way) % #Levels.list + 1
-	Sounds.play(tick)
-	panel:against(Robots.list[enemy], Levels.list[level])
+	against()
 end
 
 -- Everything that is about whom to fight.
@@ -343,13 +375,34 @@ function look()
 		end
 		panel.rivals:show(rows, rival, if keys then "[E]" else "")
 	elseif now == "lobby" then
-		panel.rivals:sit(seats, if keys then "[E]" else "")
+		-- It stays like this when the player leaves the lobby.
+		local what = playing()
+		mode = table.find(Modes.list, what) or mode
+		for i, each in Levels.list do
+			if each.id == player:GetAttribute("MechGameLevel") then
+				level = i
+			end
+		end
+		panel.rivals:sit(
+			seats,
+			what,
+			Levels.list[level],
+			hosts(),
+			if keys then "[E]" else "",
+			if keys then "[Q]" else ""
+		)
 		if player:GetAttribute("MechReady") then
-			local other = if seats[1] == player then seats[2] else seats[1]
+			local other: Player?
+			for _, each in seats do
+				if each ~= player and not each:GetAttribute("MechReady") then
+					other = other or each
+				end
+			end
 			call = `WAITING FOR {if other then string.upper(other.DisplayName) else "A PLAYER"}...`
 		end
 	end
 	panel:turnTo(now, call)
+	against()
 	refresh()
 end
 
@@ -371,6 +424,41 @@ local function ask(name: string, about: any?): boolean
 		panel:say(message)
 	end
 	return ok
+end
+
+-- Another game, in the lobby for everybody in it. Yields.
+local function choose(index: number)
+	if busy or fresh or Modes.list[index] == playing() then
+		return
+	end
+	touched = true
+	Sounds.play(tick)
+	if view() == "lobby" then
+		ask("game", { Modes.list[index].id, Levels.list[level].id })
+		return
+	end
+	mode = index
+	look()
+	hints()
+end
+
+local function changeLevel(way: number)
+	local now = view()
+	if busy or fresh or not playing().levels or now == "players" then
+		return
+	end
+	local new = (level - 1 + way) % #Levels.list + 1
+	if now == "lobby" then
+		if playing().id ~= "duel" then
+			Sounds.play(tick)
+			ask("game", { playing().id, Levels.list[new].id })
+		end
+		return
+	end
+	touched = true
+	level = new
+	Sounds.play(tick)
+	against()
 end
 
 local function humanoidOf(): Humanoid?
@@ -490,7 +578,7 @@ local function leaveLobby()
 end
 
 local function fight()
-	if busy or not Helm.choosing or not templates[chosen.id] then
+	if busy or not Helm.choosing or not complete() then
 		return
 	end
 	local now = view()
@@ -499,7 +587,7 @@ local function fight()
 		Sounds.play(if now == "lobby" then go else picked)
 		wear()
 		if now == "players" then
-			ask("open")
+			ask("open", { playing().id, Levels.list[level].id })
 		else
 			ask("ready", player:GetAttribute("MechReady") ~= true)
 		end
@@ -511,13 +599,14 @@ local function fight()
 	refresh()
 	local mine = opening
 	wear()
-	local against = Robots.list[enemy]
+	local what = playing().id
+	local foe = if what == "duel" then Robots.list[enemy] else nil
 	local reached, ok, message = pcall(function()
 		local remote = ReplicatedStorage:WaitForChild("MechChoose", 5) :: RemoteFunction?
 		if not remote then
 			return false, "The server is not ready yet."
 		end
-		return remote:InvokeServer(chosen.id, if against then against.id else nil, Levels.list[level].id)
+		return remote:InvokeServer(chosen.id, if foe then foe.id else nil, Levels.list[level].id, what)
 	end)
 	if mine ~= opening then
 		return
@@ -548,7 +637,9 @@ function hints()
 		local now = view()
 		local more = if fresh
 			then ""
-			elseif now == "computer" then "    W / S  enemy    Q / E  level    C  vs player"
+			elseif now == "computer" then (if playing().id == "duel" then "    W / S  enemy" else "")
+				.. (if playing().levels then "    Q / E  level" else "")
+				.. "    C  with players"
 			elseif now == "players" then "    W / S  player    C  vs computer"
 			else ""
 		panel:hints("[Enter]", `A / D  robot{more}    X  close`)
@@ -673,7 +764,6 @@ local function open()
 		present()
 	end
 	changed = 0
-	panel:against(Robots.list[enemy], Levels.list[level])
 	look()
 	panel.gui.Enabled = true
 	panel:arrange()
@@ -718,6 +808,9 @@ panel = Panel.new({
 		changeLevel(1)
 	end,
 	tab = choosePlayers,
+	mode = function(id)
+		choose(table.find(Modes.list, Modes.byId[id]) or 1)
+	end,
 	rival = press,
 	leave = leaveLobby,
 	fight = fight,
@@ -761,6 +854,9 @@ end)
 action("Tab", { Key.C, Key.ButtonL2 }, function()
 	choosePlayers(not players)
 end)
+action("Game", { Key.M, Key.ButtonL3 }, function()
+	choose((table.find(Modes.list, playing()) or 1) % #Modes.list + 1)
+end)
 action("Paint", { Key.F, Key.ButtonY }, nextPaint)
 action("Unlock", { Key.R, Key.ButtonR2 }, unlock)
 action("Fight", { Key.Return, Key.KeypadEnter, Key.ButtonX }, fight)
@@ -792,17 +888,28 @@ saveChanged();
 	end
 end)
 
--- After a match against a player both are in their lobby.
+local function back()
+	local began = os.clock()
+	while Helm.model and os.clock() - began < GETS_OUT do
+		task.wait()
+	end
+	open()
+end
+-- After a game with players all are in their lobby.
 local did = People.doing(player)
 player:GetAttributeChangedSignal("MechDoing"):Connect(function()
 	local fought = did == "duel"
 	did = People.doing(player)
 	if did == "lobby" and fought then
-		local began = os.clock()
-		while Helm.model and os.clock() - began < GETS_OUT do
-			task.wait()
-		end
-		open()
+		back()
+	end
+end)
+-- The waves or a cup against the computer have come to their end.
+player:GetAttributeChangedSignal("MechBack"):Connect(back)
+-- Between the fights of a cup its board is there (Cup), not this screen.
+player:GetAttributeChangedSignal("MechCup"):Connect(function()
+	if player:GetAttribute("MechCup") then
+		close()
 	end
 end)
 

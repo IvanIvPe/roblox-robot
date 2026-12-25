@@ -1,9 +1,11 @@
 --!strict
--- Plays through the rules of Hall and Match with names instead of players. From the command bar in Edit; every line must
+-- Plays through the rules of Hall, Match, Cup and Waves with names instead of players. From the command bar in Edit; every line must
 -- say PASS: `print(require(game.ServerScriptService.MechServer:Clone().HallCheck)())`
 
+local Cup = require(script.Parent.Cup)
 local Hall = require(script.Parent.Hall)
 local Match = require(script.Parent.Match)
+local Waves = require(script.Parent.Waves)
 
 return function(): string
 	local lines = {}
@@ -71,7 +73,7 @@ return function(): string
 	check("  the robots", hall.people.Ana.robot .. hall.people.Ivo.robot, "VoltMagma")
 	check("nobody can come into a duel", hall:enter("Eva", "Ana", "Frost"), "This lobby is full.")
 	check("nor challenge one of them", hall:challenge("Eva", "Ivo", "Frost", 15), "Ivo is busy now.")
-	hall:over(fights[1], "Ana")
+	hall:over(fights[1], { "Ana" })
 	check("after it both are in the lobby", doing(hall), "lobby lobby free free")
 	check("  the score", fights[1].won.Ana, 1)
 	hall:ready("Ana", "Volt", true)
@@ -81,7 +83,7 @@ return function(): string
 	hall:quit("Ivo")
 	check("one leaves the fight", doing(hall), "duel free free free")
 	check("  no note, the fight says it", notes.Ana, nil)
-	hall:over(fights[2], "Ana")
+	hall:over(fights[2], { "Ana" })
 	check("  the other one is back in the lobby", doing(hall), "lobby free free free")
 	check("somebody else comes in there", hall:enter("Eva", "Ana", "Frost"), nil)
 	check("  new score", next(fights[1].won), nil)
@@ -170,8 +172,117 @@ return function(): string
 	hall:quit("Ana")
 	check("from the own lobby into another one", hall:enter("Ana", "Leo", "Volt"), nil)
 
+	-- Other games in a lobby.
+	hall = fresh()
+	hall:open("Ana", "Volt", "teams", "Hard")
+	check("a lobby for a game", fights[1] == nil and (hall.people.Ana.lobby :: Hall.Lobby).mode, "teams")
+	hall:enter("Ivo", "Ana", "Magma")
+	check("three can be in it", hall:enter("Eva", "Ana", "Frost"), nil)
+	check("  the second one hears it too", notes.Ivo, "Eva is in your lobby.")
+	check("only the first one chooses the game", hall:change("Ivo", "cup", "Easy"), "Ana chooses the game.")
+	check("too many for a duel", hall:change("Ana", "duel", "Easy"), "Only 2 players can play this.")
+	hall:ready("Ivo", "Magma", true)
+	check("another game", hall:change("Ana", "cup", "Easy"), nil)
+	check("  then all press again", hall.people.Ivo.ready, false)
+	hall:enter("Leo", "Ivo", "Frost")
+	for _, name in { "Ana", "Ivo", "Eva" } do
+		hall:ready(name, "Volt", true)
+	end
+	check("one has not pressed", #fights, 0)
+	hall:ready("Leo", "Volt", true)
+	check("all have", #fights, 1)
+	check("  the level", fights[1].level, "Easy")
+	hall:join("Mia", "Frost")
+	check("nobody comes into a cup", hall:enter("Mia", "Ana", "Frost"), "They are playing now. Try again later.")
+	hall:quit("Leo")
+	hall:over(fights[1], { "Ivo", "Leo" })
+	check("the winner", fights[1].won.Ivo, 1)
+	check("  who has left does not count", fights[1].won.Leo, nil)
+	hall:quit("Eva")
+	check("back to a duel", hall:change("Ana", "duel", "Normal"), nil)
+	check("  not from outside", hall:change("Eva", "duel", "Normal"), "This lobby is closed.")
+
+	-- The cup. `luck`: which of two computers wins.
+	local function entrants(...: string): { Cup.Entrant }
+		local list = {}
+		for i = 1, Cup.SIZE do
+			list[i] = { who = (select(i, ...)), robot = "Volt", paint = "Usual", out = false }
+		end
+		return list
+	end
+	local function first(): number
+		return 1
+	end
+	local cup =
+		Cup.new(entrants("Ana", nil :: any, nil :: any, nil :: any, nil :: any, nil :: any, nil :: any, nil :: any))
+	local due = cup:due(first)
+	check("alone: one fight", #due, 1)
+	check("  the computers are not ahead", cup.stages[1][2].winner, nil)
+	due[1].running = true
+	check("  not twice", #cup:due(first), 0)
+	cup:win(due[1], due[1].sides[1])
+	due = cup:due(first)
+	check("the semi-final", #due == 1 and due[1].stage, 2)
+	check("  the others have their winners", cup.stages[2][2].sides[2] ~= nil, true)
+	cup:win(due[1], due[1].sides[1])
+	due = cup:due(first)
+	check("the final", #due == 1 and due[1].stage, 3)
+	check("  no champion yet", cup:champion(), nil)
+	cup:win(due[1], due[1].sides[1])
+	check("the champion", (cup:champion() :: Cup.Entrant).who, "Ana")
+	check("  nothing more to fight", #cup:due(first), 0)
+
+	cup = Cup.new(entrants("Ana", nil :: any, nil :: any, nil :: any, nil :: any, nil :: any, nil :: any, nil :: any))
+	due = cup:due(first)
+	cup:win(due[1], due[1].sides[2])
+	check("lost", cup:has("Ana"), false)
+	check("  no more fights", #cup:due(first), 0)
+	check("  the computers finish it", (cup:champion() :: Cup.Entrant).who == nil and cup:second() ~= nil, true)
+
+	cup = Cup.new(entrants("Ana", "Ivo", nil :: any, nil :: any, nil :: any, nil :: any, nil :: any, nil :: any))
+	due = cup:due(first)
+	check("two players: two fights", #due, 2)
+	due[1].running, due[2].running = true, true
+	cup:win(due[1], due[1].sides[1])
+	check("the first one goes on without waiting", #cup:due(first), 1)
+	cup:win(due[2], due[2].sides[1])
+	for _, pair in cup:due(first) do
+		cup:win(pair, pair.sides[1])
+	end
+	due = cup:due(first)
+	check("they meet in the final", #due == 1 and due[1].sides[1].who .. due[1].sides[2].who, "AnaIvo")
+	cup:leave("Ana")
+	cup:due(first)
+	check("  one leaves, the other one has won", (cup:champion() :: Cup.Entrant).who, "Ivo")
+	cup = Cup.new(entrants("a", "b", "c", "d", "e", "f", "g", "h"))
+	check("eight players: four fights", #cup:due(first), 4)
+	cup:leave("a")
+	cup:leave("e")
+	check("  both have left: nobody fights", #cup:due(first), 3)
+
+	-- The waves.
+	local center = Vector3.new(10, 5, -20)
+	local most, golden, near = 0, 0, math.huge
+	for wave = 1, 40 do
+		local foes = Waves.foes(wave, 1 + wave % 2)
+		most = math.max(most, #foes)
+		golden += if foes[1].gold == Waves.boss(wave) then 1 else 0
+		local taken = { center + Vector3.new(-60, 0, 0) }
+		for _, spot in Waves.places(center, 98, taken, #foes) do
+			for _, other in taken do
+				near = math.min(near, (spot - other).Magnitude)
+			end
+			table.insert(taken, spot)
+		end
+	end
+	check("never more than three", most, 3)
+	check("every fifth one is a golden boss", golden, 40)
+	check("nobody stands in somebody else", near > 40, true)
+	check("two players get one more", #Waves.foes(1, 2), 2)
+	check("later they take more", Waves.foes(11, 1)[1].most > Waves.foes(1, 1)[1].most, true)
+
 	-- The rounds.
-	local match = Match.new({ who = "Ana", robot = "Volt" }, { who = "Ivo", robot = "Magma" })
+	local match = Match.new({ "Ana" }, { "Ivo" }, Match.WINS)
 	check("two players", match:mode(), "versus")
 	check("  sides", match:sideOf("Ivo"), 1)
 	check("one round is not the match", match:won(1), false)
@@ -180,10 +291,15 @@ return function(): string
 	check("two each", match:won(-1), false)
 	check("  the last round", match:last(), true)
 	check("three rounds are", match:won(1), true)
-	match = Match.new({ who = "Ana", robot = "Volt" }, { robot = "Magma" })
+	check("  rounds", match:played(), 5)
+	match = Match.new({ "Ana" }, {})
 	check("alone", match:mode(), "solo")
 	check("  no round decides", match:won(-1) or match:won(-1) or match:won(-1) or match:won(-1), false)
-	check("two computers", Match.new({ robot = "Volt" }, { robot = "Magma" }):mode(), "duel")
+	check("two computers", Match.new({}, {}):mode(), "duel")
+	match = Match.new({ "Ana", "Ivo" }, {}, Match.WINS)
+	check("two friends against computers", match:mode(), "versus")
+	match:leave("Ana")
+	check("  one leaves", `{match:mode()} {match:sideOf("Ana")} {match:sideOf("Ivo")}`, "solo nil -1")
 
 	table.insert(lines, if failed == 0 then `PASS: all {#lines}` else `FAIL: {failed} of {#lines}`)
 	return table.concat(lines, "\n")

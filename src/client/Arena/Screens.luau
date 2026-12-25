@@ -97,7 +97,8 @@ local function say(text: string, color: Color3, lasts: number?)
 end
 
 local function score()
-	local text = `{Story.number(-1, "Wins")} : {Story.number(1, "Wins")}`
+	local wave = Story.wave()
+	local text = if wave then `WAVE {wave}` else `{Story.number(-1, "Wins")} : {Story.number(1, "Wins")}`
 	for _, one in views do
 		one.score.Text = text
 	end
@@ -110,15 +111,14 @@ local function names(side: number)
 			one.names[side].Text = entry.name
 			one.bars[side].BackgroundColor3 = entry.robot.bar
 		end
-		entry.model:GetAttributeChangedSignal("Wins"):Connect(score)
+		entry.models[#entry.models]:GetAttributeChangedSignal("Wins"):Connect(score)
 		score()
 	end
 end
 
 local function update(dt: number)
 	for side, was in shown do
-		local entry = Story.sides[side]
-		local health = if entry then math.clamp(Story.number(side, "Health") / entry.robot.health, 0, 1) else 1
+		local health = Story.left(side)
 		if math.abs(health - was) > 0.002 then
 			local new = was + (health - was) * (1 - math.exp(-dt * 9))
 			shown[side] = if math.abs(health - new) < 0.004 then health else new
@@ -139,7 +139,11 @@ local function react(kind: Story.Kind, side: number)
 	elseif kind == "start" then
 		say("FIGHT!", SNOW, 2.5)
 	elseif kind == "down" then
-		say("K.O.", RED)
+		local wave = Story.wave()
+		say(if not wave then "K.O." elseif side == 1 then `WAVE {wave} CLEAR` else "GAME OVER", RED)
+		if wave then
+			return
+		end
 		local mine = message
 		local best = Story.sides[-side]
 		task.delay(2.2, function()

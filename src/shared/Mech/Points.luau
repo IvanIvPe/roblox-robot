@@ -19,15 +19,26 @@ export type Save = {
 	Wearing: { [string]: string },
 	-- The last day with a win, in days since 1970 (UTC).
 	Day: number,
+	-- The most waves survived in one go, and the cups won.
+	Waves: number,
+	Cups: number,
 	-- What was chosen last.
 	Robot: string,
 	Level: string,
+	Mode: string,
 	-- Has done or skipped the training.
 	Taught: boolean,
 	-- Drives with the view from inside the head.
 	Cockpit: boolean,
 }
 export type Fight = {
+	-- As in Modes.
+	game: string?,
+	-- In the waves: the one that was survived, and whether it was a boss.
+	wave: number?,
+	boss: boolean?,
+	-- The end of a cup: 1 for the winner, 2 for the other one in the final.
+	cup: number?,
 	-- Of the computer; nil against a player.
 	level: string?,
 	-- Whether this round was won; nil when there was none, because the other player has left.
@@ -53,6 +64,13 @@ Points.WIN = { Easy = 10, Normal = 20, Hard = 35, Extreme = 55 } :: { [string]: 
 local LOST = 0.4
 -- Against a player: a round, a lost round, and the match on top.
 local ROUND, ROUND_LOST, MATCH = 25, 10, 50
+-- Two against two take longer.
+local GAMES = { teams = 1.25 } :: { [string]: number }
+-- For the winner of a cup, by the level of the computers in it; whoever loses the final gets a part of it.
+local CUP = { Easy = 40, Normal = 80, Hard = 140, Extreme = 220 } :: { [string]: number }
+local CUP_SECOND = 0.35
+-- A wave gives a little more than the one before, up to the most; a boss twice as much.
+local WAVE, WAVE_MORE, WAVE_MOST = 4, 3, 40
 -- The first win of a day.
 local FIRST = 50
 -- Two players who meet more often than this in an hour get only a quarter, or a friend who loses on purpose would be
@@ -130,8 +148,23 @@ function Points.give(save: Save, robot: string, fight: Fight): Gain
 	end
 	local share = math.clamp(fight.share, 0, 1)
 	local won = false
-	if fight.level then
-		local worth = Points.WIN[fight.level] or Points.WIN.Easy
+	if fight.wave then
+		add(
+			if fight.boss then "Boss beaten" else `Wave {fight.wave}`,
+			math.min(WAVE + WAVE_MORE * fight.wave, WAVE_MOST) * (if fight.boss then 2 else 1)
+		)
+		won = fight.boss == true
+		save.Waves = math.max(save.Waves, fight.wave)
+	elseif fight.cup then
+		local worth = CUP[fight.level or ""] or CUP.Easy
+		if fight.cup == 1 then
+			save.Cups += 1
+			add("Cup won", worth)
+		else
+			add("Second place", worth * CUP_SECOND)
+		end
+	elseif fight.level then
+		local worth = (Points.WIN[fight.level] or Points.WIN.Easy) * (GAMES[fight.game or ""] or 1)
 		won = fight.won == true
 		if won then
 			add(`Win on {fight.level}`, worth)
@@ -151,7 +184,7 @@ function Points.give(save: Save, robot: string, fight: Fight): Gain
 	end
 	if won then
 		save.Wins += 1
-		if not often and (not fight.level or HARD[fight.level]) then
+		if not often and not fight.wave and (not fight.level or HARD[fight.level]) then
 			save.HardWins[robot] = (save.HardWins[robot] or 0) + 1
 		end
 		if fight.day > save.Day then

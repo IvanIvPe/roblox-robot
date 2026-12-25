@@ -1,11 +1,11 @@
 --!strict
--- One fight: two mechs that face each other, the covers around them, countdown and rounds. Many of them run at the same time
+-- One fight: the mechs on both sides, the covers around them, countdown, rounds or waves. Many of them run at the same time
 -- in the same arena: on the server a mech is only numbers, and every client shows the fight that its player sees
 -- (client/Seen). What a client needs for that lies in a folder in `ReplicatedStorage.MechRooms`:
---   attributes `MechMode` (as in Match), `MechFight`, `MechTitle`, `MechStart`, `MechLevel`
---   `Mech`, twice and new for every round: the attributes of one mech, see Puppet      `Covers/1`...: one cover each
--- `MechFight` is `ready` (the countdown, nobody moves), `lesson` (a training), `on` or `over`.
--- Who fights whom, and what comes after a match, is decided in Hall and Demo.
+--   attributes `MechGame` (as in Modes), `MechPlace` (as in Commands), `MechFight`, `MechTitle`, `MechStart`, `MechLevel`, `MechWave`
+--   `Mech`, once for every mech and new for every round: its attributes, see Puppet      `Covers/1`...: one cover each
+-- `MechFight` is `ready` (the countdown, nobody moves), `lesson` (a training), `on`, `break` (between two waves) or `over`.
+-- Who fights whom, and what comes after a match, is decided in Hall, Cups and Demo.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -19,47 +19,78 @@ local Lesson = require(script.Parent.Lesson)
 local Match = require(script.Parent.Match)
 local Progress = require(script.Parent.Progress)
 local Ring = require(script.Parent.Ring)
+local Waves = require(script.Parent.Waves)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Commands = require(Shared.Demo.Commands)
 local Field = require(Shared.Mech.Field)
 local Fight = require(Shared.Mech.Fight)
 local Lessons = require(Shared.Mech.Lessons)
 local Levels = require(Shared.Mech.Levels)
 local Paints = require(Shared.Mech.Paints)
+local Plan = require(Shared.Arena.Plan)
 local Robots = require(Shared.Mech.Robots)
 
 local Room = {}
 Room.__index = Room
 
-local SIDES = { -1, 1 }
 -- Room around a player who gets out.
 local PERSON = 4
 -- When nothing is heard from the driver for SILENCE seconds, the mech stops.
 local SILENCE = 1
--- A player who does nothing for so long against another player has given up.
+-- A player who does nothing for so long while others wait for them has given up.
 local AWAY = 40
 -- Nobody moves until the countdown is over.
 local COUNT = 3
--- Seconds before the computer attacks: in a duel of computers, and after both got up again.
+-- Seconds before the computer attacks: in a duel of computers, and after all got up again.
 local START_PAUSE, ROUND_PAUSE = 2.2, Fight.RISE + 1.6
+-- Between two waves, and until the new ones attack.
+local BREAK, WAVE_PAUSE = 4, 1.2
+-- They come in this far from the middle.
+local EDGE = 98
 -- The words about a won match stay this much longer than those about a round.
 local MATCH_PAUSE = 1.5
 -- Whoever leaves later than this has given up the match: the other player gets it.
 local GIVES_UP = 15
+-- Players and their friends stand on this side in the waves, the enemies on the other one.
+local FRIENDS, ENEMIES = -1, 1
 
--- One corner with whoever fights there.
+-- One mech with whoever fights in it.
 type Place = {
+	side: number,
 	home: CFrame,
+	-- A player, or nil for the computer, which plays as well as `level`.
+	who: Player?,
+	robot: string,
+	level: Levels.Level,
+	-- Of the computer: the same one in every round, and with which share of the usual health.
+	paint: string?,
+	most: number,
 	-- Only for a player.
 	cockpit: Cockpit.Cockpit?,
 	fighter: Fighter.Fighter,
-	state: Instance,
+	state: Instance?,
 	brain: Brain.Brain,
 	-- When the last wishes of its driver came, when they were sent, and when the driver did something.
 	heard: number,
 	sent: number,
 	active: number,
 }
-export type Entry = { who: Player?, robot: string }
+export type Entry = { who: Player?, robot: string, paint: string? }
+export type Setup = {
+	-- As in Modes.
+	game: string,
+	-- In the waves there is only the first one.
+	first: { Entry },
+	second: { Entry },
+	-- How good the computer is.
+	level: Levels.Level,
+	-- Rounds that win it; without a number it goes on until the player has had enough.
+	limit: number?,
+	-- Over the first countdown.
+	title: string,
+	-- For a player who still learns.
+	lesson: Lesson.Lesson?,
+}
 export type Hooks = {
 	-- Everybody who sees this fight, and tells one of them what a mech does.
 	seen: () -> { Player },
@@ -69,28 +100,33 @@ export type Hooks = {
 	gone: (player: Player) -> (),
 	-- The training of this player is over.
 	learned: (player: Player) -> (),
-	-- A match is decided and the words about it have been read, or two computers are done. The room can be closed.
-	over: (winner: Player?) -> (),
+	-- It is decided and the words about it have been read. The room can be closed. `side` has won, nil when nobody has.
+	over: (side: number?) -> (),
 }
 type Data = {
 	id: string,
 	folder: Folder,
+	game: string,
 	match: Match.Match,
 	mode: Match.Mode,
-	places: { [number]: Place },
+	-- What its players can press, see Commands.
+	place: Commands.Place,
+	places: { Place },
+	arena: Arena.Arena,
 	ring: Ring.Ring,
 	level: Levels.Level,
+	wave: number,
 	-- The player still learns, and the computer stands still for it.
 	training: Lesson.Lesson?,
 	hooks: Hooks,
-	-- Until then both stand still.
+	-- Until then all stand still.
 	startAt: number,
 	-- When this round began, or will begin.
 	begun: number,
-	-- When the round is over: the time the next one begins, and whether the match was decided.
+	-- When the round is over: the time the next one begins, and whether everything was decided, and for whom.
 	againAt: number?,
 	decided: boolean,
-	winner: Player?,
+	winner: number?,
 }
 export type Room = typeof(setmetatable({} :: Data, Room))
 
@@ -102,96 +138,212 @@ local function publish(self: Room, name: string, value: any)
 	self.folder:SetAttribute(name, value)
 end
 
--- The player's own, or for the computer any that can be bought, so that one sees what there is. On the hardest level it is
--- golden. Two equal robots never look the same against the computer.
-local function paintOf(self: Room, side: number): string
-	local corner, other = self.match.corners[side], self.match.corners[-side]
-	if corner.who then
-		return Progress.paint(corner.who, corner.robot)
-	elseif self.mode == "solo" and self.level.id == "Extreme" then
+local function driving(place: Place): Player?
+	return place.cockpit and place.cockpit.driver
+end
+
+-- The player's own, or for the computer any that can be bought, so that one sees what there is. On the hardest level the
+-- enemies are golden. A computer never looks the same as another one of its kind.
+local function paintOf(self: Room, place: Place): string
+	if place.who then
+		return Progress.paint(place.who, place.robot)
+	elseif place.paint then
+		return place.paint
+	elseif self.mode == "solo" and self.level.id == "Extreme" and place.side == ENEMIES and self.game ~= "waves" then
 		return "Gold"
 	end
-	local taken = if other.who and other.robot == corner.robot then Progress.paint(other.who, other.robot) else nil
+	local taken = {}
+	for _, other in self.places do
+		if other ~= place and other.robot == place.robot and other.state then
+			taken[other.state:GetAttribute("Paint") :: string] = true
+		end
+	end
 	local free = {}
-	for _, paint in Paints.lists[corner.robot] do
-		if not paint.wins and paint.id ~= taken then
+	for _, paint in Paints.lists[place.robot] do
+		if not paint.wins and not taken[paint.id] then
 			table.insert(free, paint.id)
 		end
 	end
-	return free[math.random(#free)]
+	return if #free > 0 then free[math.random(#free)] else Paints.USUAL
 end
 
--- Every player in the room gets what this round was worth.
+-- Every player gets what this round was worth.
 local function reward(self: Room, winner: number)
-	for side, place in self.places do
-		local corner, other = self.match.corners[side], self.match.corners[-side]
-		local foe = self.places[-side].fighter
-		local won = side == winner
-		if corner.who and place.cockpit and place.cockpit.driver then
-			Progress.fought(corner.who, corner.robot, {
-				level = if self.mode == "solo" then self.level.id else nil,
+	local teams = self.match.teams
+	for _, place in self.places do
+		local who = driving(place)
+		if who then
+			local left, full = 0, 0
+			for _, foe in place.fighter.foes do
+				left += foe.health
+				full += foe.full
+			end
+			local won = place.side == winner
+			local rivals = teams[-place.side].people
+			Progress.fought(who, place.robot, {
+				game = self.game,
+				level = if #rivals == 0 then self.level.id else nil,
 				won = won,
 				match = won and self.decided,
-				share = if won then 1 else 1 - foe.health / foe.robot.health,
-			}, other.who)
+				share = if won then 1 else 1 - left / math.max(full, 1),
+			}, rivals)
 		end
 	end
 	if self.decided then
-		Progress.met(self.match.corners[-1].who, self.match.corners[1].who)
+		for _, one in teams[-1].people do
+			for _, other in teams[1].people do
+				Progress.met(one, other)
+			end
+		end
 	end
 end
 
--- The round has ended with `winner` on its feet.
+-- The round has ended, and side `winner` is on its feet.
 local function finish(self: Room, winner: number, title: string)
-	local fighter = self.places[winner].fighter
-	for _, place in self.places do
-		-- What still flies or burns changes nothing any more.
-		place.fighter.counts = false
-	end
 	self.againAt = Clock.now() + Fight.DOWN + (if self.decided then MATCH_PAUSE else 0)
-	fighter.wins = self.match.corners[winner].wins
-	fighter:after(function()
-		fighter:rest()
-		fighter.cheer = not fighter.down
-		fighter:publish()
-	end)
+	for _, place in self.places do
+		local fighter = place.fighter
+		-- What still flies or burns changes nothing any more.
+		fighter.counts = false
+		if place.side == winner then
+			fighter.wins = self.match.teams[winner].wins
+			fighter:after(function()
+				fighter:rest()
+				fighter.cheer = not fighter.down
+				fighter:publish()
+			end)
+		end
+	end
 	publish(self, "MechTitle", title)
 	publish(self, "MechFight", "over")
+end
+
+-- "Ivo", "Ivo & Ana", or the robot of a computer.
+local function names(self: Room, side: number): string
+	local list = {}
+	for _, who in self.match.teams[side].people do
+		table.insert(list, who.DisplayName)
+	end
+	if #list == 0 then
+		for _, place in self.places do
+			if place.side == side then
+				table.insert(list, Robots.byId[place.robot].name)
+			end
+		end
+	end
+	return table.concat(list, " & ")
+end
+
+local function verb(self: Room, side: number): string
+	return if #self.match.teams[side].people > 1 then "win" else "wins"
+end
+
+-- All enemies of this wave are down.
+local function survived(self: Room)
+	self.againAt = Clock.now() + BREAK
+	for _, place in self.places do
+		place.fighter.counts = false
+		if place.side == FRIENDS and place.who then
+			place.fighter:mend(Waves.HEALS, Waves.BACK)
+		end
+		local who = driving(place)
+		if who then
+			Progress.fought(who, place.robot, {
+				game = "waves",
+				wave = self.wave,
+				boss = Waves.boss(self.wave),
+				won = true,
+				share = 1,
+			}, {})
+		end
+	end
+	publish(self, "MechFight", "break")
 end
 
 local function knockedOut(self: Room, side: number)
 	if self.againAt then
 		return
 	end
-	local best = self.match.corners[-side]
-	self.decided = self.match:won(-side)
-	self.winner = if self.decided then best.who else nil
-	reward(self, -side)
-	finish(self, -side, if self.decided and best.who then `{best.who.DisplayName} wins the match` else "")
+	for _, place in self.places do
+		if place.side == side and not place.fighter.down then
+			return
+		end
+	end
+	if self.game == "waves" then
+		if side == ENEMIES then
+			survived(self)
+		else
+			self.decided = true
+			finish(self, ENEMIES, "")
+		end
+		return
+	end
+	local winner = -side
+	self.decided = self.match:won(winner)
+	self.winner = if self.decided then winner else nil
+	reward(self, winner)
+	finish(self, winner, if self.decided then `{names(self, winner)} {verb(self, winner)} the match` else "")
 end
 
-local function build(self: Room, side: number): (Fighter.Fighter, Instance)
-	local corner = self.match.corners[side]
-	local home = self.places[side].home
+-- A new mech for this place. It is not in the folder yet.
+local function build(self: Room, place: Place)
 	local state = Instance.new("Folder")
 	state.Name = "Mech"
-	state:SetAttribute("Robot", corner.robot)
-	state:SetAttribute("Paint", paintOf(self, side))
-	state:SetAttribute("Side", side)
-	local fighter = Fighter.new(state, Robots.byId[corner.robot], home, self.ring)
-	fighter.wins = corner.wins
+	local paint = paintOf(self, place)
+	if not place.who then
+		place.paint = paint
+	end
+	state:SetAttribute("Robot", place.robot)
+	state:SetAttribute("Paint", paint)
+	state:SetAttribute("Side", place.side)
+	local fighter = Fighter.new(state, Robots.byId[place.robot], place.home, self.ring, place.most)
+	fighter.wins = self.match.teams[place.side].wins
 	function fighter.onDown()
-		knockedOut(self, side)
+		knockedOut(self, place.side)
 	end
 	function fighter.tell(event: string, ...)
 		for _, player in self.hooks.seen() do
 			self.hooks.tell(player, state, event, ...)
 		end
 	end
-	return fighter, state
+	place.fighter, place.state = fighter, state
 end
 
--- Puts two new mechs into their corners, with their drivers. `title` stands over the countdown.
+-- Everybody knows the enemies and the friends that are there now.
+local function link(self: Room)
+	for _, place in self.places do
+		local fighter = place.fighter
+		fighter.foes, fighter.mates = {}, {}
+		for _, other in self.places do
+			if other.side ~= place.side then
+				table.insert(fighter.foes, other.fighter)
+			elseif other ~= place then
+				table.insert(fighter.mates, other.fighter)
+			end
+		end
+	end
+end
+
+-- The driver gets into the new mech, and it can fight. The computer waits for `pause` seconds.
+local function arm(self: Room, place: Place, pause: number)
+	local fighter = place.fighter
+	fighter.driven, fighter.counts = true, true
+	place.brain = Brain.new(fighter, place.level)
+	place.brain:pause(pause)
+	place.heard, place.sent = os.clock(), 0
+	local who = place.who
+	if who and place.cockpit then
+		place.cockpit:put(place.state :: Instance, place.home, fighter.robot)
+		if place.cockpit.driver ~= who then
+			place.cockpit:enter(who)
+			place.active = self.startAt
+		end
+		Funnel.reach(who, "First fight")
+	end
+	fighter:revive()
+end
+
+-- Puts new mechs into all places, with their drivers. `title` stands over the countdown.
 local function stage(self: Room, title: string)
 	local people = self.mode ~= "duel"
 	self.againAt, self.decided = nil, false
@@ -199,45 +351,31 @@ local function stage(self: Room, title: string)
 	self.startAt = if people and not self.training then Clock.now() + COUNT else 0
 	self.begun = if self.startAt > 0 then self.startAt else Clock.now()
 	local old = {}
-	for side, place in self.places do
-		table.insert(old, place.state)
-		place.fighter, place.state = build(self, side)
-	end
-	for side, place in self.places do
-		local fighter = place.fighter
-		fighter.foe = self.places[-side].fighter
-		fighter.driven, fighter.counts = true, true
-		place.brain = Brain.new(fighter, fighter.foe, self.level)
-		place.brain:pause(if people then COUNT else START_PAUSE)
-		place.heard, place.sent = os.clock(), 0
-		local who = self.match.corners[side].who
-		if who and place.cockpit then
-			place.cockpit:put(place.state, place.home, fighter.robot)
-			if place.cockpit.driver ~= who then
-				place.cockpit:enter(who)
-				place.active = self.startAt
-			end
-			Funnel.reach(who, "First fight")
+	for _, place in self.places do
+		if place.state then
+			table.insert(old, place.state)
 		end
-		fighter:revive()
-		if who and self.training then
-			self.training:use(fighter, fighter.foe)
+		build(self, place)
+	end
+	link(self)
+	for _, place in self.places do
+		arm(self, place, if people then COUNT else START_PAUSE)
+		if place.who and self.training then
+			self.training:use(place.fighter, place.fighter.foes[1])
 		end
 	end
 	for _, each in old do
-		if each then
-			each:Destroy()
-		end
+		each:Destroy()
 	end
 	for _, place in self.places do
-		place.state.Parent = self.folder
+		(place.state :: Instance).Parent = self.folder
 	end
 	publish(self, "MechTitle", title)
 	publish(self, "MechStart", self.begun)
 	publish(self, "MechFight", if self.training then "lesson" elseif people then "ready" else "on")
 end
 
--- Both up again where they are.
+-- All up again where they are.
 local function getUp(self: Room)
 	self.againAt = nil
 	self.ring:reset()
@@ -251,16 +389,80 @@ local function getUp(self: Room)
 	publish(self, "MechFight", "on")
 end
 
--- Begins at once. Everybody in it must be able to get into a mech. `lesson` is for a player who still learns.
-function Room.new(
-	id: string,
-	arena: Arena.Arena,
-	first: Entry,
-	second: Entry,
-	level: Levels.Level,
-	lesson: Lesson.Lesson?,
-	hooks: Hooks
-): Room
+local function newPlace(self: Room, side: number, home: CFrame, entry: Entry, level: Levels.Level, most: number)
+	local place = {
+		side = side,
+		home = home,
+		who = entry.who,
+		robot = entry.robot,
+		level = level,
+		paint = entry.paint,
+		most = most,
+		heard = 0,
+		sent = 0,
+		active = 0,
+	} :: any
+	if entry.who then
+		local field = self.ring.field
+		place.cockpit = Cockpit.new(function()
+			return place.fighter.pilot:rest(field),
+				function(spot)
+					return Field.open(field, spot, PERSON, field.wall - PERSON)
+				end
+		end, self.hooks.gone)
+	end
+	table.insert(self.places, place)
+end
+
+-- Places for the enemies of the next wave, instead of those of the last one.
+local function call(self: Room)
+	self.wave += 1
+	publish(self, "MechWave", self.wave)
+	local taken = {}
+	for i = #self.places, 1, -1 do
+		local place = self.places[i]
+		if place.side == ENEMIES then
+			if place.state then
+				place.state:Destroy()
+			end
+			table.remove(self.places, i)
+		else
+			table.insert(taken, if place.state then place.fighter.pilot.position else place.home.Position)
+		end
+	end
+	local center = self.arena.at.Position
+	local foes = Waves.foes(self.wave, #self.match.teams[FRIENDS].people)
+	for i, spot in Waves.places(center, EDGE, taken, #foes) do
+		local foe = foes[i]
+		local entry = { robot = foe.robot, paint = if foe.gold then "Gold" else nil }
+		newPlace(self, ENEMIES, CFrame.lookAt(spot, center), entry, foe.level, foe.most)
+	end
+end
+
+local function attack(self: Room)
+	self.againAt = nil
+	call(self)
+	for _, place in self.places do
+		if place.side == ENEMIES then
+			build(self, place);
+			(place.state :: Instance):SetAttribute("Arrives", true)
+		else
+			place.fighter.counts = true
+		end
+	end
+	link(self)
+	for _, place in self.places do
+		if place.side == ENEMIES then
+			arm(self, place, WAVE_PAUSE);
+			(place.state :: Instance).Parent = self.folder
+		end
+	end
+	publish(self, "MechTitle", if Waves.boss(self.wave) then "Boss wave" else `Wave {self.wave}`)
+	publish(self, "MechFight", "on")
+end
+
+-- Begins at once. All players in it must be able to get into a mech.
+function Room.new(id: string, arena: Arena.Arena, setup: Setup, hooks: Hooks): Room
 	local own = Instance.new("Folder")
 	own.Name = id
 	local covers = Instance.new("Folder")
@@ -280,47 +482,54 @@ function Room.new(
 		state.Parent = covers
 	end
 
-	local match = Match.new(first, second)
+	local sides = { [-1] = setup.first, [1] = setup.second }
+	local people = { [-1] = {}, [1] = {} }
+	for side, entries in sides do
+		for _, entry in entries do
+			if entry.who then
+				table.insert(people[side], entry.who)
+			end
+		end
+	end
+	local match = Match.new(people[-1], people[1], setup.limit)
+	local mode = match:mode()
+	-- Where something can get lost by it, no single key opens the choice.
+	local loose = mode == "solo" and not setup.limit and setup.game ~= "waves"
 	local self = setmetatable(
 		{
 			id = id,
 			folder = own,
+			game = setup.game,
 			match = match,
-			mode = match:mode(),
+			mode = mode,
+			place = if loose then "alone" else "inside",
 			places = {},
+			arena = arena,
 			ring = ring,
-			level = level,
-			training = lesson,
+			level = setup.level,
+			wave = 0,
+			training = setup.lesson,
 			hooks = hooks,
 			startAt = 0,
 			begun = 0,
 			againAt = nil :: number?,
 			decided = false,
-			winner = nil :: Player?,
+			winner = nil :: number?,
 		} :: Data,
 		Room
 	)
-	for i, side in SIDES do
-		local place = { home = arena.homes[i], heard = 0, sent = 0, active = 0 } :: any
-		if match.corners[side].who then
-			place.cockpit = Cockpit.new(function()
-				return place.fighter.pilot:rest(ring.field),
-					function(spot)
-						return Field.open(ring.field, spot, PERSON, ring.field.wall - PERSON)
-					end
-			end, hooks.gone)
+	for _, side in { -1, 1 } do
+		for i, entry in sides[side] do
+			newPlace(self, side, arena.at * Plan.home(side, i, #sides[side]), entry, setup.level, 1)
 		end
-		self.places[side] = place
 	end
-	publish(self, "MechMode", self.mode)
-	publish(self, "MechLevel", if self.mode == "solo" then level.id else nil)
-	stage(
-		self,
-		if self.mode == "solo"
-			then `Computer: {level.id}`
-			elseif self.mode == "versus" then `First to {Match.WINS} wins`
-			else ""
-	)
+	if setup.game == "waves" then
+		call(self)
+	end
+	publish(self, "MechGame", setup.game)
+	publish(self, "MechPlace", self.place)
+	publish(self, "MechLevel", if mode == "solo" and setup.game ~= "waves" then setup.level.id else nil)
+	stage(self, setup.title)
 	own.Parent = folder
 	return self
 end
@@ -335,31 +544,64 @@ function Room.close(self: Room)
 	self.folder:Destroy()
 end
 
--- This player gets out. True when nobody is left and the room can be closed.
-function Room.leave(self: Room, player: Player): boolean
-	local side = self.match:sideOf(player)
-	local place = if side then self.places[side] else nil
-	if not side or not place or not place.cockpit or place.cockpit.driver ~= player then
-		return false
-	end
-	local other = self.places[-side]
-	local stays = other.cockpit and other.cockpit.driver
-	if not stays then
-		return true
-	end
-	place.cockpit:leave()
-	if not self.decided then
-		local corner = self.match.corners[-side]
-		local rounds = self.match.corners[side].wins + corner.wins
-		local given = rounds > 0 or (self.startAt == 0 and Clock.now() - self.begun > GIVES_UP)
-		if given then
-			Progress.fought(stays, corner.robot, { match = true, share = 0 }, player)
+-- Nobody is left on the side of `player`, who gets out of this match: it belongs to the others.
+local function giveUp(self: Room, place: Place, player: Player)
+	local teams = self.match.teams
+	local rounds = self.match:played()
+	local given = rounds > 0 or (self.startAt == 0 and Clock.now() - self.begun > GIVES_UP)
+	for _, other in self.places do
+		local stays = other.side ~= place.side and driving(other)
+		if stays and given then
+			Progress.fought(stays, other.robot, { game = self.game, match = true, share = 0 }, { player })
 			Progress.met(stays, player)
 		end
-		self.decided, self.winner, self.startAt = true, if given then stays else nil, 0
-		place.fighter:fall()
-		place.fighter:publish()
-		finish(self, -side, `{player.DisplayName} left`)
+	end
+	-- In a cup somebody has to go on.
+	local wins = (given or self.game == "cup") and #teams[-place.side].people > 0
+	self.decided, self.winner, self.startAt = true, if wins then -place.side else nil, 0
+	place.fighter:fall()
+	place.fighter:publish()
+	finish(self, -place.side, `{player.DisplayName} left`)
+end
+
+-- This player gets out. True when no player is left and the room can be closed.
+function Room.leave(self: Room, player: Player): boolean
+	local mine: Place?
+	local others = 0
+	for _, place in self.places do
+		local who = driving(place)
+		if who == player then
+			mine = place
+		elseif who then
+			others += 1
+		end
+	end
+	if not mine or not mine.cockpit then
+		return false
+	elseif others == 0 then
+		return true
+	end
+	mine.cockpit:leave()
+	if not self.decided then
+		if self.game == "teams" then
+			-- The computer drives on.
+			mine.cockpit:close()
+			mine.cockpit, mine.who = nil, nil
+			mine.paint = (mine.state :: Instance):GetAttribute("Paint") :: string
+			mine.fighter.lag = 0
+			self.match:leave(player)
+			for _, who in self.hooks.seen() do
+				self.hooks.note(who, `{player.DisplayName} left. The computer drives on.`)
+			end
+		elseif self.game == "waves" then
+			mine.who = nil
+			mine.fighter:fall()
+			mine.fighter:publish()
+			self.match:leave(player)
+			knockedOut(self, mine.side)
+		else
+			giveUp(self, mine, player)
+		end
 	end
 	return false
 end
@@ -389,8 +631,8 @@ local function graduate(self: Room, player: Player, skipped: boolean)
 end
 
 local function teach(self: Room, lesson: Lesson.Lesson)
-	for _, corner in self.match.corners do
-		local who = corner.who
+	for _, place in self.places do
+		local who = place.who
 		if who then
 			local before = lesson.step
 			local finished = lesson:update()
@@ -407,14 +649,15 @@ local function teach(self: Room, lesson: Lesson.Lesson)
 end
 
 local function goOn(self: Room)
-	if self.mode == "solo" then
-		getUp(self)
-	elseif self.mode == "duel" or self.decided then
+	if self.decided or self.mode == "duel" then
 		self.againAt = nil
 		self.hooks.over(self.winner)
+	elseif self.game == "waves" then
+		attack(self)
+	elseif not self.match.limit then
+		getUp(self)
 	else
-		local corners = self.match.corners
-		stage(self, if self.match:last() then "Last round" else `Round {corners[-1].wins + corners[1].wins + 1}`)
+		stage(self, if self.match:last() then "Last round" else `Round {self.match:played() + 1}`)
 	end
 end
 
@@ -429,8 +672,8 @@ function Room.update(self: Room, dt: number, bodies: { Vector3 })
 		self.startAt = 0
 		publish(self, "MechFight", "on")
 	else
-		for side, place in self.places do
-			local who = self.match.corners[side].who
+		for _, place in self.places do
+			local who = place.who
 			if not who then
 				-- In the training Lesson moves it.
 				if not self.training then
@@ -441,7 +684,10 @@ function Room.update(self: Room, dt: number, bodies: { Vector3 })
 			if os.clock() - place.heard > SILENCE then
 				place.fighter.move, place.fighter.wantsGuard = Vector3.zero, false
 			end
-			if self.mode == "versus" and not self.againAt and now - place.active > AWAY then
+			if self.againAt or place.fighter.down then
+				-- Nothing to do right now.
+				place.active = now
+			elseif self.mode == "versus" and now - place.active > AWAY then
 				self.hooks.note(who, "You were away, so you are out of the fight.")
 				self.hooks.gone(who)
 				return
@@ -453,13 +699,20 @@ function Room.update(self: Room, dt: number, bodies: { Vector3 })
 	end
 
 	-- Not always the same one first: of two blows in the same moment the first one counts.
-	local order = if math.random() < 0.5 then { -1, 1 } else { 1, -1 }
-	local a, b = self.places[-1].fighter, self.places[1].fighter
-	local apart = Fight.apart(a.robot, b.robot)
-	for _, side in order do
-		local fighter = self.places[side].fighter
+	local order = table.clone(self.places)
+	for i = #order, 2, -1 do
+		local k = math.random(i)
+		order[i], order[k] = order[k], order[i]
+	end
+	for _, place in order do
+		local fighter = place.fighter
 		fighter:update(dt)
-		fighter.pilot:apart(self.places[-side].fighter.pilot.position, apart)
+		for _, other in order do
+			if other ~= place then
+				local apart = Fight.apart(fighter.robot, other.fighter.robot)
+				fighter.pilot:apart(other.fighter.pilot.position, apart)
+			end
+		end
 	end
 	for _, place in self.places do
 		local pilot = place.fighter.pilot
@@ -476,9 +729,12 @@ end
 
 -- The mech that this player drives, when it can be told something now.
 local function placeOf(self: Room, player: Player): Place?
-	local side = self.match:sideOf(player)
-	local place = if side then self.places[side] else nil
-	return if place and place.cockpit and place.cockpit.driver == player then place else nil
+	for _, place in self.places do
+		if driving(place) == player then
+			return place
+		end
+	end
+	return nil
 end
 
 -- What the driver holds, see Drive on the client. Nothing in it is trusted.

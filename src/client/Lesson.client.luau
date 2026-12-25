@@ -103,8 +103,7 @@ local function wantsColor(): boolean
 	if not save or not save.Taught or next(save.Paints) or not Mine.canUnlock() then
 		return false
 	end
-	local mode = ReplicatedStorage:GetAttribute("MechMode") :: string?
-	local place = Commands.placeOf(mode, Helm.model ~= nil)
+	local place = Commands.placeOf(ReplicatedStorage:GetAttribute("MechPlace") :: string?, Helm.model ~= nil)
 	-- In the cockpit it would lie on the desk; the button says it too.
 	return Commands.byName.Choose.places[place] == true and not Helm.watching and not Helm.cockpit
 end

@@ -1,10 +1,12 @@
 --!strict
 -- The plate of the choice screen when it is about real players: the list of everybody on this server, or the lobby with its
--- two seats. It only draws and says what was pressed; init.client decides what happens.
+-- seats, as many as the game has. It only draws and says what was pressed; init.client decides what happens.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
+local Levels = require(Mech:WaitForChild("Levels"))
+local Modes = require(Mech:WaitForChild("Modes"))
 local Robots = require(Mech:WaitForChild("Robots"))
 
 local Draw = require(script.Parent:WaitForChild("Draw"))
@@ -21,7 +23,17 @@ local COLORS = { challenge = Color3.fromRGB(255, 122, 60), enter = GREEN, accept
 
 local TOP = 48
 local ROW, GAP, WORD = 46, 4, 84
-local SEAT, LEAVE = 66, 38
+local LEAVE, BOTTOM = 38, 156
+-- By how many seats there are: how high one is, from one to the next, and the air between two teams.
+type Shape = { high: number, step: number, apart: number }
+local SHAPES: { [number]: Shape } = {
+	[2] = { high = 66, step = 74, apart = 0 },
+	[4] = { high = 32, step = 36, apart = 8 },
+	[8] = { high = 17, step = 19, apart = 0 },
+}
+local SEATS = 8
+-- The two teams.
+local TEAMS = { Color3.fromRGB(96, 170, 255), Color3.fromRGB(255, 122, 60) }
 
 type Line = {
 	button: TextButton,
@@ -31,7 +43,15 @@ type Line = {
 	word: TextButton,
 	wordText: TextLabel,
 }
-type Seat = { box: Frame, edge: UIStroke, name: TextLabel, robot: TextLabel, state: TextLabel, won: TextLabel }
+type Seat = {
+	box: Frame,
+	edge: UIStroke,
+	stripe: Frame,
+	name: TextLabel,
+	robot: TextLabel,
+	state: TextLabel,
+	won: TextLabel,
+}
 type Data = {
 	frame: Frame,
 	title: TextLabel,
@@ -41,19 +61,23 @@ type Data = {
 	rows: { People.Row },
 	lobby: Frame,
 	seats: { Seat },
+	level: TextButton,
+	levelText: TextLabel,
+	leave: TextButton,
 	leaveText: TextLabel,
 	wide: number,
 	pressed: (row: People.Row) -> (),
 }
 export type Rivals = typeof(setmetatable({} :: Data, Rivals))
 
--- Fills `wide` times `tall` of `parent`. `pressed`: on a player; `leave`: out of the lobby.
+-- Fills `wide` times `tall` of `parent`. `pressed`: on a player; `level`: another one for the computers; `leave`: out of the lobby.
 function Rivals.new(
 	parent: Instance,
 	x: number,
 	wide: number,
 	tall: number,
 	pressed: (row: People.Row) -> (),
+	level: () -> (),
 	leave: () -> ()
 ): Rivals
 	local holder = Draw.frame(parent, x, 0, wide, tall)
@@ -83,30 +107,41 @@ function Rivals.new(
 	local lobby = Draw.frame(holder, 0, TOP, wide, tall - TOP)
 	lobby.Name = "Lobby"
 	local seats: { Seat } = {}
-	for i = 1, 2 do
-		local box = Draw.frame(lobby, 0, (i - 1) * (SEAT + 8), wide, SEAT, NAVY)
+	for i = 1, SEATS do
+		local box = Draw.frame(lobby, 0, 0, wide, 0, NAVY)
 		box.Name = `Seat{i}`
-		Draw.corner(box, 8)
+		Draw.corner(box, 6)
+		local stripe = Draw.frame(box, 0, 4, 4, 0, SNOW)
 		local name = Draw.text(box, 17, BLACK, SNOW)
 		name.TextTruncate = Enum.TextTruncate.AtEnd
-		Draw.put(name, 10, 6, wide - 60, 20)
 		local robot = Draw.text(box, 14, BOLD, MIST)
-		Draw.put(robot, 10, 26, wide - 60, 16)
+		robot.TextTruncate = Enum.TextTruncate.AtEnd
 		local state = Draw.text(box, 14, BOLD, MIST)
-		Draw.put(state, 10, 44, wide - 20, 16)
 		local won = Draw.text(box, 30, BLACK, SNOW)
 		won.TextXAlignment = Enum.TextXAlignment.Right
 		Draw.put(won, wide - 58, 4, 46, 38)
-		seats[i] =
-			{ box = box, edge = Draw.border(box, EMPTY, 2), name = name, robot = robot, state = state, won = won }
+		seats[i] = {
+			box = box,
+			edge = Draw.border(box, EMPTY, 2),
+			stripe = stripe,
+			name = name,
+			robot = robot,
+			state = state,
+			won = won,
+		}
 	end
-	local out = Draw.button(lobby, 0, 2 * (SEAT + 8), wide, LEAVE, INK)
-	out.Name = "LeaveLobby"
-	Draw.border(out, EMPTY, 2)
-	local leaveText = Draw.text(out, 15, BOLD, SNOW)
-	leaveText.TextXAlignment = Enum.TextXAlignment.Center
-	leaveText.Size = UDim2.fromScale(1, 1)
-	out.Activated:Connect(leave)
+	local function under(id: string, act: () -> ()): (TextButton, TextLabel)
+		local new = Draw.button(lobby, 0, BOTTOM, wide, LEAVE, INK)
+		new.Name = id
+		Draw.border(new, EMPTY, 2)
+		local label = Draw.text(new, 14, BOLD, SNOW)
+		label.TextXAlignment = Enum.TextXAlignment.Center
+		label.Size = UDim2.fromScale(1, 1)
+		new.Activated:Connect(act)
+		return new, label
+	end
+	local levelButton, levelText = under("LobbyLevel", level)
+	local out, leaveText = under("LeaveLobby", leave)
 
 	return setmetatable(
 		{
@@ -118,6 +153,9 @@ function Rivals.new(
 			rows = {},
 			lobby = lobby,
 			seats = seats,
+			level = levelButton,
+			levelText = levelText,
+			leave = out,
 			leaveText = leaveText,
 			wide = wide,
 			pressed = pressed,
@@ -200,22 +238,83 @@ function Rivals.reach(self: Rivals, index: number)
 	self.list.CanvasPosition = Vector2.new(0, at * scale)
 end
 
--- The lobby with whoever sits in it. `key` leaves it.
-function Rivals.sit(self: Rivals, seats: { Player }, key: string)
+-- Puts the seats where they belong for this game.
+local function place(self: Rivals, mode: Modes.Mode)
+	local shape, wide = SHAPES[mode.seats], self.wide
+	for i, seat in self.seats do
+		seat.box.Visible = i <= mode.seats
+		if i > mode.seats then
+			continue
+		end
+		local y = (i - 1) * shape.step + (if i > mode.seats / 2 then shape.apart else 0)
+		Draw.put(seat.box, 0, y, wide, shape.high)
+		local team = mode.id == "teams"
+		seat.stripe.Visible = team
+		seat.stripe.Size = UDim2.fromOffset(4, shape.high - 8)
+		seat.stripe.BackgroundColor3 = TEAMS[if i > Modes.TEAM then 2 else 1]
+		local small, tiny = mode.seats == 4, mode.seats == 8
+		seat.won.Visible = mode.id == "duel"
+		seat.robot.Visible = not tiny
+		seat.name.TextSize = if tiny then 12 elseif small then 14 else 17
+		seat.robot.TextSize = if small then 12 else 14
+		seat.state.TextSize = if tiny then 11 elseif small then 12 else 14
+		seat.state.TextXAlignment = if small or tiny then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
+		if tiny then
+			Draw.put(seat.name, 8, 0, wide - 84, shape.high)
+			Draw.put(seat.state, wide - 76, 0, 68, shape.high)
+		elseif small then
+			Draw.put(seat.name, 12, 1, wide - 92, 16)
+			Draw.put(seat.robot, 12, 16, wide - 92, 14)
+			Draw.put(seat.state, wide - 78, 0, 70, shape.high)
+		else
+			Draw.put(seat.name, 10, 6, wide - 60, 20)
+			Draw.put(seat.robot, 10, 26, wide - 60, 16)
+			Draw.put(seat.state, 10, 44, wide - 20, 16)
+		end
+	end
+	local half = (wide - 6) / 2
+	local levels = mode.levels and mode.id ~= "duel"
+	self.level.Visible = levels
+	self.level.Size = UDim2.fromOffset(half, LEAVE)
+	Draw.put(self.leave, if levels then half + 6 else 0, BOTTOM, if levels then half else wide, LEAVE)
+end
+
+-- The lobby with whoever sits in it. `level` is that of the computers, only the first seat can change it. `key` leaves the lobby,
+-- `levelKey` is for the level; both may be empty.
+function Rivals.sit(
+	self: Rivals,
+	seats: { Player },
+	mode: Modes.Mode,
+	level: Levels.Level,
+	host: boolean,
+	key: string,
+	levelKey: string
+)
 	self.lobby.Visible, self.list.Visible, self.empty.Visible = true, false, false
-	self.title.Text = "LOBBY"
-	self.leaveText.Text = if key ~= "" then `LEAVE THE LOBBY  {key}` else "LEAVE THE LOBBY"
+	self.title.Text = `LOBBY: {mode.name}`
+	place(self, mode)
+	local short = self.level.Visible
+	self.leaveText.Text = (if short then "LEAVE" else "LEAVE THE LOBBY") .. (if key ~= "" then `  {key}` else "")
+	self.levelText.Text = string.upper(level.id) .. (if host and levelKey ~= "" then `  {levelKey}` else "")
+	self.levelText.TextColor3 = level.color
+	self.level.AutoButtonColor = host
+	-- Where the computer takes the empty places.
+	local filled = mode.id == "teams" or mode.id == "cup"
 	for i, seat in self.seats do
 		local player = seats[i]
 		local robot = if player then Robots.byId[(player:GetAttribute("MechRobot") :: string?) or ""] else nil
 		if not player or not robot then
-			seat.name.Text, seat.robot.Text, seat.won.Text = "Empty seat", "Others can join you now", ""
-			seat.state.Text, seat.state.TextColor3 = "WAITING FOR A PLAYER", MIST
-			seat.name.TextColor3, seat.edge.Color, seat.robot.TextColor3 = MIST, EMPTY, MIST
+			local waits = i <= mode.least
+			seat.name.Text, seat.won.Text = "Empty seat", ""
+			seat.robot.Text = if filled and not waits then "Or a computer" else "Others can join you now"
+			seat.state.Text = if not filled then "WAITING FOR A PLAYER" elseif waits then "NEEDED" else "COMPUTER"
+			seat.name.TextColor3, seat.edge.Color, seat.robot.TextColor3, seat.state.TextColor3 =
+				MIST, EMPTY, MIST, MIST
 			continue
 		end
 		local ready = player:GetAttribute("MechReady") == true
-		seat.name.Text, seat.name.TextColor3 = player.DisplayName, SNOW
+		seat.name.Text = player.DisplayName
+		seat.name.TextColor3 = if mode.seats == SEATS then robot.bar else SNOW
 		seat.robot.Text, seat.robot.TextColor3 = robot.name, robot.bar
 		seat.state.Text = if ready then "READY" else "CHOOSING"
 		seat.state.TextColor3 = if ready then GREEN else GOLD

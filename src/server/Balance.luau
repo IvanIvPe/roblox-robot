@@ -3,7 +3,8 @@
 -- wins and what the damage was done with. From the command bar in Edit:
 -- `print(require(game.ServerScriptService.MechServer:Clone().Balance)(60))`
 -- About 200 fights a second. Both sides think the same way, so this measures the numbers in Robots, not the players.
--- With the name of a level, `(60, "Hard")`, it says how often that level wins against Normal, over all pairs of robots.
+-- With the name of a level, `(60, "Hard")`, it says how often that level wins against Normal, over all pairs of robots. With a number
+-- of players too, `(60, "Hard", 1)`, how many waves they survive.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Plan = require(Shared.Arena.Plan)
@@ -15,6 +16,7 @@ local Brain = require(script.Parent.Brain)
 local Clock = require(script.Parent.Clock)
 local Fighter = require(script.Parent.Fighter)
 local Ring = require(script.Parent.Ring)
+local Waves = require(script.Parent.Waves)
 
 local DT = 1 / 30
 -- A fight that takes longer than this is a draw.
@@ -23,10 +25,9 @@ local WORK = 1 / 60
 
 type Tally = { [string]: number }
 
-local function fighter(robot: Robots.Robot, side: number, dealt: Tally, ring: Ring.Ring): Fighter.Fighter
-	local home = CFrame.lookAt(Vector3.new(side * Plan.HALF, 0, 0), Vector3.zero)
+local function fighter(robot: Robots.Robot, home: CFrame, dealt: Tally, ring: Ring.Ring, most: number?): Fighter.Fighter
 	local model = Instance.new("Model")
-	local mech = Fighter.new(model, robot, home, ring)
+	local mech = Fighter.new(model, robot, home, ring, most)
 	-- Nobody watches.
 	local silent = mech :: any
 	silent.publish = function() end
@@ -37,6 +38,58 @@ local function fighter(robot: Robots.Robot, side: number, dealt: Tally, ring: Ri
 	end
 	mech.driven, mech.counts = true, true
 	return mech
+end
+
+type Side = { { mech: Fighter.Fighter, brain: Brain.Brain } }
+
+local function standing(side: Side): boolean
+	for _, one in side do
+		if not one.mech.down then
+			return true
+		end
+	end
+	return false
+end
+
+-- They fight until one side is down, or for LONGEST seconds. Returns how long it took.
+local function battle(first: Side, second: Side, ring: Ring.Ring): number
+	local all = table.move(second, 1, #second, #first + 1, table.clone(first))
+	for i, one in all do
+		one.mech.foes, one.mech.mates = {}, {}
+		for k, other in all do
+			if k ~= i then
+				table.insert(
+					if (i <= #first) == (k <= #first) then one.mech.mates else one.mech.foes,
+					other.mech :: any
+				)
+			end
+		end
+	end
+	local begun = Clock.now()
+	local time = 0
+	while time < LONGEST and standing(first) and standing(second) do
+		time += DT
+		Clock.simulated = begun + time
+		-- Not always the same one first.
+		for i = #all, 2, -1 do
+			local k = math.random(i)
+			all[i], all[k] = all[k], all[i]
+		end
+		local bodies = {}
+		for _, one in all do
+			local mech = one.mech
+			one.brain:update(DT)
+			mech:update(DT)
+			for _, other in all do
+				if other ~= one then
+					mech.pilot:apart(other.mech.pilot.position, Fight.apart(mech.robot, other.mech.robot))
+				end
+			end
+			table.insert(bodies, mech.pilot.position)
+		end
+		ring:update(bodies)
+	end
+	return time
 end
 
 -- Returns the share of its health that the winner has left: over 0 when the first one won, under 0 when the second did.
@@ -50,31 +103,78 @@ local function fight(
 ): (number, number)
 	Clock.simulated = 1000
 	local ring = Ring.new(CFrame.identity)
-	local first, second = fighter(a, -1, dealtB, ring), fighter(b, 1, dealtA, ring)
-	first.foe, second.foe = second, first
-	local brains = { Brain.new(first, second, levelA), Brain.new(second, first, levelB) }
+	local first = fighter(a, Plan.home(-1, 1, 1), dealtB, ring)
+	local second = fighter(b, Plan.home(1, 1, 1), dealtA, ring)
 	first:revive()
 	second:revive()
-	local apart = Fight.apart(a, b)
-	local time = 0
-	while time < LONGEST and not (first.down or second.down) do
-		time += DT
-		Clock.simulated = 1000 + time
-		-- Not always the same one first.
-		local order = if math.random() < 0.5 then { 1, 2 } else { 2, 1 }
-		for _, i in order do
-			local mech = if i == 1 then first else second
-			brains[i]:update(DT)
-			mech:update(DT)
-			mech.pilot:apart(mech.foe.pilot.position, apart)
-		end
-		ring:update({ first.pilot.position, second.pilot.position })
-	end
+	local time = battle(
+		{ { mech = first, brain = Brain.new(first, levelA) } },
+		{ { mech = second, brain = Brain.new(second, levelB) } },
+		ring
+	)
 	local result = 0
 	if first.down ~= second.down then
 		result = if second.down then first.health / a.health else -second.health / b.health
 	end
 	return result, time
+end
+
+-- How many waves `players` of this level get through, and how long that takes.
+local function waves(rounds: number, level: Levels.Level, players: number): string
+	local reached: { number } = {}
+	local seconds, count, bosses = 0, 0, 0
+	local last = os.clock()
+	for round = 1, rounds do
+		Clock.simulated = 1000
+		local ring = Ring.new(CFrame.identity)
+		local friends: Side = {}
+		for i = 1, players do
+			local robot = Robots.list[(round + i * 2) % #Robots.list + 1]
+			local mech = fighter(robot, Plan.home(-1, i, players), {}, ring)
+			mech:revive()
+			friends[i] = { mech = mech, brain = Brain.new(mech, level) }
+		end
+		local wave = 1
+		while wave < 60 do
+			local taken = {}
+			for i, one in friends do
+				taken[i] = one.mech.pilot.position
+			end
+			local enemies: Side = {}
+			local foes = Waves.foes(wave, players)
+			for i, spot in Waves.places(Vector3.zero, 98, taken, #foes) do
+				local foe = foes[i]
+				local home = CFrame.lookAt(spot, Vector3.zero)
+				local mech = fighter(Robots.byId[foe.robot], home, {}, ring, foe.most)
+				mech:revive()
+				enemies[i] = { mech = mech, brain = Brain.new(mech, foe.level) }
+			end
+			seconds += battle(friends, enemies, ring)
+			count += 1
+			if os.clock() - last > WORK then
+				local now = Clock.simulated
+				task.wait()
+				last, Clock.simulated = os.clock(), now
+			end
+			if standing(enemies) then
+				break
+			end
+			for _, one in friends do
+				one.mech:mend(Waves.HEALS, Waves.BACK)
+			end
+			bosses += if Waves.boss(wave) then 1 else 0
+			Clock.simulated = Clock.now() + 4
+			wave += 1
+		end
+		reached[round] = wave - 1
+	end
+	Clock.simulated = nil
+	table.sort(reached)
+	local function at(share: number): number
+		return reached[math.max(math.ceil(share * rounds), 1)]
+	end
+	return `{players} x {level.id}: survives {at(0.1)} / {at(0.5)} / {at(0.9)} waves (bad, middle, good run), `
+		.. `{math.round(seconds / count)} s each, {string.format("%.1f", bosses / rounds)} bosses`
 end
 
 local function levels(rounds: number, level: Levels.Level): string
@@ -98,8 +198,10 @@ local function levels(rounds: number, level: Levels.Level): string
 	return `{level.id} wins {math.round(won / count * 100)} % against {Levels.usual.id}, {math.round(seconds / count)} s`
 end
 
-return function(rounds: number, level: string?): string
-	if level then
+return function(rounds: number, level: string?, players: number?): string
+	if level and players then
+		return waves(rounds, Levels.byId[level], players)
+	elseif level then
 		return levels(rounds, Levels.byId[level])
 	end
 	local lines = {}

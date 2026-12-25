@@ -19,8 +19,11 @@ Save.TEMPLATE = {
 	Paints = {},
 	Wearing = {},
 	Day = 0,
+	Waves = 0,
+	Cups = 0,
 	Robot = "",
 	Level = "",
+	Mode = "",
 	Taught = false,
 	Cockpit = false,
 } :: Points.Save
@@ -59,6 +62,7 @@ function Save.repair(data: any)
 	data.Earned = math.max(whole(data.Earned), data.Points)
 	data.Wins = whole(data.Wins)
 	data.Day = whole(data.Day)
+	data.Waves, data.Cups = whole(data.Waves), whole(data.Cups)
 	data.HardWins = each(data.HardWins, whole)
 	data.Paints = each(data.Paints, function(bought)
 		return each(bought, function(has): boolean?
@@ -68,7 +72,7 @@ function Save.repair(data: any)
 	data.Wearing = each(data.Wearing, function(paint): string?
 		return if type(paint) == "string" then paint else nil
 	end)
-	data.Robot, data.Level = text(data.Robot), text(data.Level)
+	data.Robot, data.Level, data.Mode = text(data.Robot), text(data.Level), text(data.Mode)
 	-- Who has earned something knows how to fight; saves from before the training have no word about it.
 	data.Taught = data.Taught == true or data.Earned > 0
 	data.Cockpit = data.Cockpit == true

@@ -36,9 +36,9 @@ local GATE = 12
 
 -- The camera sees at least this much of the robot's place: height, and width beside the panel.
 local FOV = 42
-local SEEN_HEIGHT, SEEN_WIDTH = 62, 54
+local SEEN_HEIGHT, SEEN_WIDTH = 78, 54
 -- Where the middle of the robot is on the screen, from the top.
-local DOWN = 0.445
+local DOWN = 0.49
 local MIDDLE = 21
 local FARTHEST = 116
 

@@ -1,6 +1,7 @@
 --!strict
--- The health, the shield and the power of both mechs at the top of the screen while they fight, the countdown and the words
--- of the round in the middle. Whoever drives has the own mech on the left.
+-- The health, the shield and the power of two mechs at the top of the screen while they fight, the countdown and the words of the round
+-- in the middle. Whoever drives has the own mech on the left, and on the right the enemy that was under the crosshair last. All others
+-- have a small bar below: friends on the left, enemies on the right.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -65,6 +66,12 @@ local score = text(top, 24, Enum.TextXAlignment.Center)
 score.AnchorPoint = Vector2.new(0.5, 0)
 score.Position = UDim2.new(0.5, 0, 0, 20)
 score.Size = UDim2.fromOffset(MIDDLE, 26)
+-- Over the number of the wave.
+local above = text(top, 12, Enum.TextXAlignment.Center)
+above.AnchorPoint = Vector2.new(0.5, 0)
+above.Position = UDim2.new(0.5, 0, 0, 6)
+above.Size = UDim2.fromOffset(MIDDLE, 14)
+above.Text = "WAVE"
 
 local words = text(gui, 72, Enum.TextXAlignment.Center)
 words.AnchorPoint = Vector2.one / 2
@@ -92,6 +99,8 @@ local line = text(gui, 20, Enum.TextXAlignment.Center)
 line.AnchorPoint = Vector2.new(0.5, 0)
 line.Position = UDim2.new(0.5, 0, 0, 100)
 line.Size = UDim2.new(0.9, 0, 0, 24)
+line.TextWrapped = true
+line.TextYAlignment = Enum.TextYAlignment.Top
 line.Text = ""
 local note, noteUntil = "", 0
 
@@ -204,6 +213,40 @@ local function side(way: number): Side
 end
 local left, right = side(1), side(-1)
 
+-- A small bar for another mech, the first one of its side right below the big ones.
+type Small = { box: Frame, name: TextLabel, bar: Frame, shown: number }
+local SMALL_WIDTH, SMALL_STEP, SMALLS = 170, 26, 3
+local function small(way: number, index: number): Small
+	local anchor = if way == 1 then 0 else 1
+	local holder = Instance.new("Frame")
+	holder.Name = "Small"
+	holder.AnchorPoint = Vector2.new(anchor, 0)
+	holder.Position = UDim2.new(anchor, 0, 0, 90 + (index - 1) * SMALL_STEP)
+	holder.Size = UDim2.fromOffset(SMALL_WIDTH, SMALL_STEP - 4)
+	holder.BackgroundTransparency = 1
+	holder.Visible = false
+	holder.Parent = top
+	local name = text(holder, 12, if way == 1 then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right)
+	name.Size = UDim2.new(1, 0, 0, 13)
+	name.TextTruncate = Enum.TextTruncate.AtEnd
+	local back = Instance.new("Frame")
+	back.Position, back.Size = UDim2.fromOffset(0, 14), UDim2.new(1, 0, 0, 6)
+	back.BackgroundColor3, back.BackgroundTransparency, back.BorderSizePixel = INK, 0.25, 0
+	local stroke = Instance.new("UIStroke")
+	stroke.Color, stroke.Thickness = INK, 2
+	stroke.Parent = back
+	back.Parent = holder
+	local bar = Instance.new("Frame")
+	bar.AnchorPoint, bar.Position = Vector2.new(anchor, 0), UDim2.fromScale(anchor, 0)
+	bar.Size, bar.BorderSizePixel = UDim2.fromScale(1, 1), 0
+	bar.Parent = back
+	return { box = holder, name = name, bar = bar, shown = 1 }
+end
+local friends: { Small }, enemies: { Small } = {}, {}
+for i = 1, SMALLS do
+	friends[i], enemies[i] = small(1, i), small(-1, i)
+end
+
 local function say(message: string, color: Color3, hold: number)
 	words.Text, words.TextColor3 = message, color
 	words.TextTransparency, wordsLine.Transparency = 0, 0
@@ -223,8 +266,8 @@ local function number(model: Instance, name: string): number
 	return (model:GetAttribute(name) :: number?) or 0
 end
 
--- The newest mech of each side of the arena.
-local known: { [number]: Instance } = {}
+-- The mechs of the fight by their side of the arena, in the order they came.
+local teams: { [number]: { Model } } = { [-1] = {}, [1] = {} }
 
 -- The player in it, or else the robot.
 local function nameOf(model: Instance): string
@@ -250,36 +293,156 @@ local function show(place: Side, model: Instance)
 	place.health, place.late, place.power = 1, 1, 1
 end
 
-local function arrange()
-	local first, second = known[-1], known[1]
-	local flipped = second ~= nil and second:GetAttribute("Driver") == player.UserId
-	if first then
-		show(if flipped then right else left, first)
+local function standing(model: Instance?): boolean
+	return model ~= nil and model:GetAttribute("Down") ~= true
+end
+
+-- The enemy for the big bar: the one that was aimed at last, or the first one that stands.
+local function opponent(list: { Model }): Model?
+	local target = Helm.target
+	if target and standing(target) and table.find(list, target) then
+		return target
 	end
-	if second then
-		show(if flipped then left else right, second)
+	local now = right.model :: Model?
+	if now and standing(now) and table.find(list, now) then
+		return now
+	end
+	for _, model in list do
+		if standing(model) then
+			return model
+		end
+	end
+	return if now and table.find(list, now) then now else list[1]
+end
+
+local function fill(places: { Small }, list: { Model }, except: Model?, dt: number)
+	local count = 0
+	for _, model in list do
+		local place = places[count + 1]
+		if model ~= except and place then
+			count += 1
+			local health = Robots.left(model)
+			place.box.Visible = true
+			place.name.Text = nameOf(model)
+			place.name.TextTransparency = if standing(model) then 0 else 0.5
+			place.bar.BackgroundColor3 = Robots.of(model).bar
+			place.shown += (health - place.shown) * (1 - math.exp(-dt * 12))
+			place.bar.Size = UDim2.fromScale(place.shown, 1)
+		end
+	end
+	for i = count + 1, #places do
+		places[i].box.Visible, places[i].shown = false, 1
 	end
 end
 
-local function follow(model: Instance)
-	local own = model:GetAttribute("Side") :: number
-	known[own] = model
-	arrange()
-	model:GetAttributeChangedSignal("Driver"):Connect(arrange)
-	model:GetAttributeChangedSignal("Down"):Connect(function()
-		local winner = known[-own]
-		if known[own] ~= model or not model:GetAttribute("Down") then
+-- Who gets which bar.
+local function arrange(dt: number)
+	local own: Model?
+	local place = -1
+	for each, list in teams do
+		for _, model in list do
+			if model:GetAttribute("Driver") == player.UserId then
+				own, place = model, each
+			end
+		end
+	end
+	local mine, other = own or teams[place][1], opponent(teams[-place])
+	if mine then
+		show(left, mine)
+	end
+	if other then
+		show(right, other)
+	end
+	fill(friends, teams[place], mine, dt)
+	fill(enemies, teams[-place], other, dt)
+end
+
+-- "IVO WINS", "IVO & ANA WIN"
+local function victory(list: { Model }): string
+	local people, robots = {}, {}
+	for _, model in list do
+		local who = model:GetAttribute("Who") :: string?
+		if who then
+			table.insert(people, who)
+		end
+		table.insert(robots, string.upper(Robots.of(model).name))
+	end
+	local names = if #people > 0 then people else robots
+	return `{table.concat(names, " & ")} {if #names > 1 then "WIN" else "WINS"}`
+end
+
+local function waves(): boolean
+	return ReplicatedStorage:GetAttribute("MechGame") == "waves"
+end
+
+-- `model` was knocked out.
+local function fallen(model: Model, own: number)
+	for _, friend in teams[own] do
+		if standing(friend) then
+			say("K.O.", EMPTY, 0.7)
 			return
 		end
-		say("K.O.", EMPTY, 1.6)
-		task.delay(NAMED, function()
-			if winner and winner == known[-own] and model:GetAttribute("Down") then
-				say(`{nameOf(winner)} WINS`, Robots.of(winner).bar, 2.6)
+	end
+	if waves() and own == 1 then
+		-- The words about the wave come with `break`.
+		return
+	end
+	say("K.O.", EMPTY, 1.6)
+	task.delay(NAMED, function()
+		if ReplicatedStorage:GetAttribute("MechFight") ~= "over" or not model.Parent then
+			return
+		elseif waves() then
+			local survived = ((ReplicatedStorage:GetAttribute("MechWave") :: number?) or 1) - 1
+			local best = if Mine.save then Mine.save.Waves else 0
+			say("GAME OVER", EMPTY, 3)
+			title.Text = if survived > 0
+					and survived >= best
+					and Helm.model
+				then `Your best run: {survived} {if survived == 1 then "wave" else "waves"}!`
+				elseif Helm.model and best > 0 then `Waves survived: {survived}     Your best: {best}`
+				else `Waves survived: {survived}`
+		else
+			local winners = teams[-own]
+			if winners[1] then
+				say(victory(winners), Robots.of(winners[1]).bar, 2.6)
 				title.Text = (ReplicatedStorage:GetAttribute("MechTitle") :: string?) or ""
 			end
-		end)
+		end
 	end)
 end
+
+local function follow(instance: Instance)
+	local model = instance :: Model
+	local own = model:GetAttribute("Side") :: number
+	table.insert(teams[own], model)
+	model:GetAttributeChangedSignal("Down"):Connect(function()
+		if model:GetAttribute("Down") and model.Parent then
+			fallen(model, own)
+		end
+	end)
+end
+
+local function forget(model: Instance)
+	for _, list in teams do
+		local at = table.find(list, model :: Model)
+		if at then
+			table.remove(list, at)
+		end
+	end
+end
+
+-- Between two waves.
+local state = ReplicatedStorage:GetAttribute("MechFight")
+ReplicatedStorage:GetAttributeChangedSignal("MechFight"):Connect(function()
+	local before = state
+	state = ReplicatedStorage:GetAttribute("MechFight")
+	local wave = ReplicatedStorage:GetAttribute("MechWave")
+	if state == "break" then
+		say(`WAVE {wave} CLEAR`, GOLD, 2.2)
+	elseif state == "on" and before == "break" and waves() then
+		say(string.upper((ReplicatedStorage:GetAttribute("MechTitle") :: string?) or ""), SNOW, 1.2)
+	end
+end)
 
 local function showGain(gain: Points.Gain)
 	local save = Mine.save
@@ -360,17 +523,17 @@ local function countDown(now: number)
 end
 
 local function update(dt: number)
-	local state = ReplicatedStorage:GetAttribute("MechFight")
-	gui.Enabled = state ~= nil and state ~= "off" and not Helm.choosing
+	gui.Enabled = state ~= nil and state ~= "off" and not Helm.choosing and not Helm.board
 	if not gui.Enabled then
 		return
 	end
+	arrange(dt)
 	local now = workspace:GetServerTimeNow()
 	if state ~= "over" then
 		countDown(now)
 	end
 	-- Not in front of the crosshair, when the next fight starts early because somebody has left.
-	local gains = os.clock() < gainUntil and ReplicatedStorage:GetAttribute("MechFight") ~= "on"
+	local gains = os.clock() < gainUntil and (state ~= "on" or not Helm.model)
 	gained.Visible, reasons.Visible, goal.Visible = gains, gains, gains
 	local noted = os.clock() < noteUntil
 	-- Both are written in the same place.
@@ -378,10 +541,15 @@ local function update(dt: number)
 	line.Text = if noted then note else ""
 	local camera = workspace.CurrentCamera
 	scale.Scale = math.min(camera.ViewportSize.X * 0.5 / (2 * WIDTH + MIDDLE), 1)
+	-- Between the small bars there is less room for the note.
+	local narrow = friends[1].box.Visible or enemies[1].box.Visible
+	line.Size = if narrow
+		then UDim2.fromOffset((2 * WIDTH + MIDDLE - 2 * SMALL_WIDTH - 20) * scale.Scale, 72)
+		else UDim2.new(0.9, 0, 0, 24)
 	for _, place in { left, right } do
 		local model = place.model
 		if model then
-			local health = math.clamp(number(model, "Health") / Robots.of(model).health, 0, 1)
+			local health = Robots.left(model)
 			if health < place.health then
 				place.wait = 0.45
 			end
@@ -424,7 +592,10 @@ local function update(dt: number)
 			place.state.Text, place.state.TextColor3 = message, color
 		end
 	end
-	if left.model and right.model then
+	above.Visible = waves()
+	if above.Visible then
+		score.Text = tostring(ReplicatedStorage:GetAttribute("MechWave") or 1)
+	elseif left.model and right.model then
 		score.Text = `{number(left.model, "Wins")} : {number(right.model, "Wins")}`
 	end
 end
@@ -433,7 +604,7 @@ CollectionService:GetInstanceAddedSignal(TAG):Connect(follow)
 for _, model in CollectionService:GetTagged(TAG) do
 	follow(model)
 end
-ReplicatedStorage:GetAttributeChangedSignal("MechLevel"):Connect(arrange);
+CollectionService:GetInstanceRemovedSignal(TAG):Connect(forget);
 (ReplicatedStorage:WaitForChild("MechNote") :: RemoteEvent).OnClientEvent:Connect(function(message: string)
 	note, noteUntil = message, os.clock() + 5
 end)

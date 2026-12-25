@@ -997,6 +997,19 @@ function Effects.knees(self: Effects, place: Vector3)
 	Sounds.play(self.voices.StepL)
 end
 
+-- Comes into the ring in the middle of a fight: lightning runs down to the place, then a ring runs out.
+function Effects.arrive(self: Effects, place: Vector3)
+	local color = self.robot.glow
+	for i = 1, 7 do
+		local angle = i / 7 * 2 * math.pi
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle)) * 9
+		Burst.arc(place + out + Vector3.yAxis * 60, place + out * 0.7, color)
+	end
+	Burst.ring(CFrame.new(place + Vector3.yAxis), 4, 34, 0.55, color)
+	self:knees(place)
+	Sounds.play(self.voices.On)
+end
+
 function Effects.rise(self: Effects)
 	self.on = true
 	Sounds.play(self.voices.On)

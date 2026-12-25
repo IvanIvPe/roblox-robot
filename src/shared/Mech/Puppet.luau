@@ -44,6 +44,11 @@ local DASH_AFTER = 0.35
 -- Where a hit is seen: height, and in front of the middle of the body or of the shield.
 local HIT_HEIGHT, HIT_FRONT, SHIELD_FRONT = 21, 6, 12
 
+-- Whether `other` is an enemy of `model` that still stands.
+function Puppet.hostile(model: Model, other: Model): boolean
+	return other:GetAttribute("Side") ~= model:GetAttribute("Side") and other:GetAttribute("Down") ~= true
+end
+
 -- Yields until every piece has arrived. Returns a function that lets go of the mech.
 function Puppet.attach(model: Model): () -> ()
 	local robot = Robots.of(model)
@@ -132,18 +137,22 @@ function Puppet.attach(model: Model): () -> ()
 	end)
 
 	local function wounds()
-		effects:wounds((model:GetAttribute("Health") :: number) / robot.health)
+		effects:wounds(Robots.left(model))
 	end
 	local wounded = model:GetAttributeChangedSignal("Health"):Connect(wounds)
 	wounds()
 
-	-- The other mech that a punch or a power would go for.
+	-- The enemy that a punch or a power would go for.
 	local function foe(reach: number): Vector3?
 		local best: Vector3?
 		local nearest = reach + NOTICES
 		for other, theirs in Puppet.mechs do
 			local offset = theirs.position - pilot.position
-			if other ~= model and offset.Magnitude < nearest and offset:Dot(pilot:root().LookVector) > 0 then
+			if
+				offset.Magnitude < nearest
+				and offset:Dot(pilot:root().LookVector) > 0
+				and Puppet.hostile(model, other)
+			then
 				best, nearest = theirs.position, offset.Magnitude
 			end
 		end
@@ -151,14 +160,16 @@ function Puppet.attach(model: Model): () -> ()
 	end
 
 	local wasDown, guard = false, false
-	-- The other mech that a shot on the ground at `target` would hit. Barrel and bolt go for its chest.
+	-- The enemy that a shot on the ground at `target` would hit best. Barrel and bolt go for its chest.
 	local function victim(target: Vector3): Pilot.Pilot?
+		local best: Pilot.Pilot?, most = nil, 0
 		for other, theirs in Puppet.mechs do
-			if other ~= model and Fight.shotDamage(robot.shot, target, theirs.position) > 0 then
-				return theirs
+			local damage = Fight.shotDamage(robot.shot, target, theirs.position)
+			if damage > most and Puppet.hostile(model, other) then
+				best, most = theirs, damage
 			end
 		end
-		return nil
+		return best
 	end
 	local function chest(of: Pilot.Pilot): Vector3
 		return Fight.chest(of.robot, of.position)
@@ -359,6 +370,9 @@ function Puppet.attach(model: Model): () -> ()
 		end
 	end)
 
+	if model:GetAttribute("Arrives") then
+		effects:arrive(pilot.position)
+	end
 	return function()
 		for _, connection in { corrected, announced, acts, wounded, moved, drawn } do
 			connection:Disconnect()

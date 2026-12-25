@@ -21,7 +21,13 @@ Your arm opens plate by plate and turns into a cannon. Shoot from far away, or r
 ⚡ Volt Reaper – shoots forward like lightning and cuts
 🛡️ Iron Colossus – a walking fortress with a quake hammer
 
-⚔️ Challenge any player on the server, or meet a friend in a lobby
+🎮 FOUR GAMES, alone or with friends
+⚔️ Duel – one against one
+🤝 2 vs 2 – you and a friend against two robots
+🌊 Waves – how long can you hold out?
+🥇 Cup – eight robots, one winner
+
+👊 Challenge any player on the server, or meet your friends in a lobby
 🧠 Or fight only the computer: Easy, Normal, Hard and Extreme. Nobody interrupts you
 👀 Watch the fights of others
 🧱 Hide behind covers, until they break
@@ -74,5 +80,5 @@ Pitanja se menjaju, pa odgovaraj po ovim činjenicama:
 
 ## Šta nije isprobano
 
-- Pravo čuvanje poena (čeka korak 1), objavljena igra, pun server, telefon.
+- Nove igre (2 vs 2, Waves, Cup) sa više pravih igrača, objavljena igra, pun server, telefon.
 - Zvukovi su birani po nazivu i merenju jačine. Treba da ih posluša čovek.

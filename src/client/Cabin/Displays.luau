@@ -18,10 +18,13 @@ Displays.__index = Displays
 
 local DARK, SNOW = Color3.fromRGB(6, 10, 22), Color3.fromRGB(226, 240, 255)
 local RED, COVER = Color3.fromRGB(255, 72, 60), Color3.fromRGB(120, 140, 190)
+local FRIEND = Color3.fromRGB(110, 226, 120)
 local PIXELS = 190
 -- The radar shows this many studs from its middle to its edge.
 local RANGE = 190
 local COVERS = 6
+-- Other mechs at the same time.
+local OTHERS = 4
 local FONT = Font.fromEnum(Enum.Font.GothamBlack)
 
 type Bar = { fill: Frame, back: Frame }
@@ -37,7 +40,7 @@ type Data = {
 	shieldBar: Bar,
 	far: TextLabel,
 	speed: TextLabel,
-	enemy: Frame,
+	others: { Frame },
 	covers: { Frame },
 	sweep: Frame,
 	weapon: TextLabel,
@@ -171,9 +174,13 @@ function Displays.new(folder: Instance, guis: Instance): Displays
 	end
 	local me = box(disc, 0.5, 0.5, 0.07, 0.07, SNOW)
 	me.AnchorPoint, me.Rotation = Vector2.one / 2, 45
-	local enemy = box(disc, 0.5, 0.5, 0.13, 0.13, RED)
-	enemy.AnchorPoint = Vector2.one / 2
-	round(enemy, 0.5)
+	local others = {}
+	for i = 1, OTHERS do
+		local blip = box(disc, 0.5, 0.5, 0.13, 0.13, RED)
+		blip.AnchorPoint = Vector2.one / 2
+		round(blip, 0.5)
+		others[i] = blip
+	end
 	text(middle, 0.04, 0.12, 0.25, 0.13, left).Text = "ENEMY"
 	local far = text(middle, 0.04, 0.28, 0.25, 0.24, left)
 	text(middle, 0.71, 0.12, 0.25, 0.13, right).Text = "SPEED"
@@ -199,7 +206,7 @@ function Displays.new(folder: Instance, guis: Instance): Displays
 			shieldBar = shieldBar,
 			far = far,
 			speed = speed,
-			enemy = enemy,
+			others = others,
 			covers = covers,
 			sweep = sweep,
 			weapon = weapon,
@@ -265,7 +272,7 @@ function Displays.update(
 		return (model:GetAttribute(name) :: number?) or 0
 	end
 
-	local health = math.clamp(number("Health") / robot.health, 0, 1)
+	local health = Robots.left(model)
 	self.armor.Text = `{math.ceil(health * 100)}%`
 	self.armor.TextColor3 = if health < Fight.HURT then RED else SNOW
 	self.armorBar.fill.Size = UDim2.fromScale(health, 1)
@@ -273,17 +280,22 @@ function Displays.update(
 	self.shieldBar.fill.Size = UDim2.fromScale(energy, 1)
 	self.shieldBar.fill.BackgroundColor3 = if energy * Fight.ENERGY <= Fight.ENERGY_LEAST then RED else SNOW
 
-	local found = false
+	-- Friends too; the number is for the nearest enemy.
+	local count, nearest = 0, math.huge
 	for other, theirs in Puppet.mechs do
-		if other ~= model then
-			self.far.Text = `{math.round(blip(self.enemy, look, theirs.position))}`
-			found = true
+		local frame = self.others[count + 1]
+		if other ~= model and frame and other:GetAttribute("Down") ~= true then
+			count += 1
+			local far = blip(frame, look, theirs.position)
+			local hostile = Puppet.hostile(model, other)
+			frame.BackgroundColor3 = if hostile then RED else FRIEND
+			nearest = if hostile then math.min(nearest, far) else nearest
 		end
 	end
-	self.enemy.Visible = found
-	if not found then
-		self.far.Text = "-"
+	for i, frame in self.others do
+		frame.Visible = i <= count
 	end
+	self.far.Text = if nearest < math.huge then `{math.round(nearest)}` else "-"
 	local seen = Field.seen()
 	for i, frame in self.covers do
 		local cover = seen[i]

@@ -213,10 +213,13 @@ local function aim(dt: number)
 	local nearest = if hit then hit.Distance else FARTHEST
 	local onEnemy = false
 	for model, pilot in Puppet.mechs do
-		local distance = if model ~= Helm.model then Fight.along(pilot.robot, from, way, pilot.position) else nil
+		local own = Helm.model
+		local distance = if own and Puppet.hostile(own, model)
+			then Fight.along(pilot.robot, from, way, pilot.position)
+			else nil
 		if distance and distance < nearest then
 			nearest, onEnemy = distance, true
-			Helm.aim = pilot.position
+			Helm.aim, Helm.target = pilot.position, model
 		end
 	end
 
@@ -275,6 +278,7 @@ local function start(model: Model)
 	end
 	Helm.model = model
 	Helm.move, Helm.aim, Helm.ready, Helm.guard = Vector3.zero, nil, false, false
+	Helm.target = nil
 	Helm.way, Helm.mayBoost, Helm.rush = nil, false, 0
 	Helm.root = model:GetAttribute("Root") :: CFrame
 	size = Robots.of(model).scale

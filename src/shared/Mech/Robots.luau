@@ -395,4 +395,10 @@ function Robots.of(model: Instance): Robot
 	)
 end
 
+-- How much of its health a model has left, 0 to 1. In the waves some have less than usual (`Full`).
+function Robots.left(model: Instance): number
+	local full = (model:GetAttribute("Full") :: number?) or Robots.of(model).health
+	return math.clamp(((model:GetAttribute("Health") :: number?) or full) / full, 0, 1)
+end
+
 return Robots

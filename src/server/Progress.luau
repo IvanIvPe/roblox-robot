@@ -156,34 +156,29 @@ function Progress.taught(player: Player)
 end
 
 -- For the next time the screen opens.
-function Progress.chose(player: Player, robot: string, level: string?)
+function Progress.chose(player: Player, robot: string, level: string?, mode: string?)
 	local save = saveOf(player)
 	if save then
-		save.Robot, save.Level = robot, level or save.Level
+		save.Robot, save.Level, save.Mode = robot, level or save.Level, mode or save.Mode
 	end
 end
 
--- A fight of this player with `robot` is over; `against` is the other player, if there was one.
-function Progress.fought(player: Player, robot: string, fight: { [string]: any }, against: Player?)
+-- A fight of this player with `robot` is over, see Points.Fight; `rivals` are the players on the other side.
+function Progress.fought(player: Player, robot: string, fight: { [string]: any }, rivals: { Player })
 	local save = saveOf(player)
 	if not save then
 		note(player, "Your points are still loading, so this fight didn't count.")
 		return
 	end
 	local again = 0
-	if against then
+	for _, against in rivals do
 		local a, b = player.UserId, against.UserId
 		local pair = met[`{math.min(a, b)}/{math.max(a, b)}`]
-		again = if pair and os.clock() - pair.since < HOUR then pair.count else 0
+		again = math.max(again, if pair and os.clock() - pair.since < HOUR then pair.count else 0)
 	end
-	local gain = Points.give(save, robot, {
-		level = fight.level,
-		won = fight.won,
-		match = fight.match,
-		share = fight.share,
-		again = again,
-		day = today(),
-	})
+	local whole: any = table.clone(fight)
+	whole.again, whole.day = again, today()
+	local gain = Points.give(save, robot, whole)
 	if save.Wins > 0 then
 		Funnel.reach(player, "First win")
 	end

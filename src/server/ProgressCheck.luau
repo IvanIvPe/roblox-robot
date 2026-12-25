@@ -99,6 +99,25 @@ return function(): string
 	)
 	check("what is earned is counted", save.Earned, save.Points)
 
+	-- The other games.
+	save = new()
+	check(
+		"two against two take longer",
+		Points.give(save, "Frost", { game = "teams", level = "Normal", won = true, share = 1, day = 0 }).points,
+		25
+	)
+	check("a wave", Points.give(save, "Frost", { wave = 2, boss = false, won = true, share = 1, day = 0 }).points, 10)
+	check("  is no win", save.Wins, 1)
+	check("a boss", Points.give(save, "Frost", { wave = 5, boss = true, won = true, share = 1, day = 0 }).points, 38)
+	check("  is a win but no hard one", `{save.Wins} {save.HardWins.Frost}`, "2 nil")
+	Points.give(save, "Frost", { wave = 1, share = 1, day = 0 })
+	check("the best run stays", save.Waves, 5)
+	check("late waves have a limit", Points.give(save, "Frost", { wave = 99, share = 1, day = 0 }).points, 40)
+	check("a cup", Points.give(save, "Frost", { cup = 1, level = "Normal", share = 0, day = 3 }).points, 80)
+	check("  is counted, but not as another win", `{save.Cups} {save.Wins} {save.Day}`, "1 2 0")
+	check("the final lost", Points.give(save, "Frost", { cup = 2, level = "Hard", share = 0, day = 3 }).points, 49)
+	check("  no cup for that", save.Cups, 1)
+
 	-- Paints.
 	save = new()
 	local first = Paints.lists.Frost[2]
@@ -136,6 +155,8 @@ return function(): string
 		Wearing = { Frost = "FromTheFuture", Volt = 12 },
 		Day = {},
 		Robot = 5,
+		Waves = -2,
+		Cups = "two",
 	}
 	Save.repair(broken)
 	check("not a number", broken.Points, 0)

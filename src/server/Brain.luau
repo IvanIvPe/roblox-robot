@@ -1,6 +1,7 @@
 --!strict
 -- The computer in a mech. It holds the same things as a driver (where to go, what to aim at, shield, cannon, punch, power),
--- so it can do nothing that a player can't. How good it is, is written in Levels.
+-- so it can do nothing that a player can't. How good it is, is written in Levels. With several enemies it goes for the nearest one
+-- that its friends leave free, and defends itself against all of them.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Field = require(Shared.Mech.Field)
@@ -37,12 +38,17 @@ local RUSH_BOOSTS = 0.12
 -- Nobody walks quicker than this. What is quicker is a boost, and that is over before a shot is there.
 local WALKS = 15
 
+-- How long it goes for the same enemy at least. One that a friend goes for already seems this much further away, its own one this
+-- much nearer.
+local SWITCHES, TAKEN, KEEPS = 1.5, 45, 25
+
 local FLAT = Vector3.new(1, 0, 1)
 
 type Plan = "shoot" | "rush" | "back" | "hide"
 type Data = {
 	me: Fighter.Fighter,
-	foe: Fighter.Fighter,
+	foe: any,
+	switchAt: number,
 	level: Levels.Level,
 	plan: Plan,
 	-- Until when it may follow this plan, and how many shots or punches are left in it.
@@ -51,12 +57,12 @@ type Data = {
 	side: number,
 	sideUntil: number,
 	guardUntil: number,
+	-- Whose attack the shield is for.
+	guardFrom: any,
 	dodgeUntil: number,
 	dodge: Vector3,
 	-- The attacks it has decided about already.
-	seenPunch: any,
-	seenPower: any,
-	seenShot: any,
+	seen: { [any]: boolean },
 	-- How well it leads the next shot, 0 to 1, and how far beside it aims.
 	lead: number,
 	miss: Vector3,
@@ -76,11 +82,13 @@ type Data = {
 }
 export type Brain = typeof(setmetatable({} :: Data, Brain))
 
-function Brain.new(me: Fighter.Fighter, foe: Fighter.Fighter, level: Levels.Level): Brain
+-- Its enemies are those of `me`, also when they change.
+function Brain.new(me: Fighter.Fighter, level: Levels.Level): Brain
 	return setmetatable(
 		{
 			me = me,
-			foe = foe,
+			foe = nil,
+			switchAt = 0,
 			level = level,
 			plan = "shoot",
 			planUntil = 0,
@@ -88,11 +96,11 @@ function Brain.new(me: Fighter.Fighter, foe: Fighter.Fighter, level: Levels.Leve
 			side = 1,
 			sideUntil = 0,
 			guardUntil = 0,
+			guardFrom = nil,
 			dodgeUntil = 0,
 			dodge = Vector3.zero,
-			seenPunch = nil,
-			seenPower = nil,
-			seenShot = nil,
+			-- They are gone when nobody else knows them any more.
+			seen = setmetatable({}, { __mode = "k" }) :: any,
 			lead = 0.5,
 			miss = Vector3.zero,
 			strikeAt = 0,
@@ -112,6 +120,33 @@ function Brain.pause(self: Brain, seconds: number)
 	-- Not both at the same moment.
 	self.pauseUntil = Clock.now() + seconds + math.random() * 1.2
 	self.fresh = true
+end
+
+-- Whom to go for now. The last one again when nobody stands any more.
+local function pick(self: Brain, now: number)
+	local me, foe = self.me, self.foe
+	local there = foe and table.find(me.foes, foe) ~= nil
+	if there and not foe.down and now < self.switchAt then
+		return
+	end
+	self.switchAt = now + SWITCHES
+	local best, cheapest = nil, math.huge
+	for _, other in me.foes do
+		if not other.down then
+			local cost = ((other.pilot.position - me.pilot.position) * FLAT).Magnitude
+			if other == foe then
+				cost -= KEEPS
+			end
+			for _, mate in me.mates do
+				cost += if mate.hunts == other and not mate.down then TAKEN else 0
+			end
+			if cost < cheapest then
+				best, cheapest = other, cost
+			end
+		end
+	end
+	self.foe = best or (if there then foe else me.foes[1])
+	me.hunts = self.foe
 end
 
 -- The nearest cover to hide behind, or nil.
@@ -140,7 +175,7 @@ local function choose(self: Brain, distance: number, now: number)
 		return
 	end
 	local hides = if self.plan == "shoot" then HIDES else 0
-	if me.health < me.robot.health * Fight.HURT then
+	if me.health < me.full * Fight.HURT then
 		hides = HIDES_HURT
 	end
 	if me.energy < Fight.ENERGY * 0.3 then
@@ -182,29 +217,35 @@ local function leap(self: Brain, wish: Vector3)
 	me:dodge(Field.way(field, from, from + way * LOOK, Fight.thick(me.robot)))
 end
 
--- What the enemy starts: shield up, out of the way, or nothing.
-local function defend(self: Brain, now: number, way: Vector3, distance: number)
-	local me, foe, level = self.me, self.foe, self.level
+-- What an enemy starts: shield up, out of the way, or nothing.
+local function defend(self: Brain, foe: any, now: number)
+	local me, level, seen = self.me, self.level, self.seen
+	local offset = (foe.pilot.position - me.pilot.position) * FLAT
+	local distance = math.max(offset.Magnitude, 0.1)
+	local way = offset / distance
 	local punch, power = foe.punch, foe.power
+	local function guard(till: number)
+		self.guardUntil, self.guardFrom = till, foe
+	end
 	local across = way:Cross(Vector3.yAxis) * (if math.random() < 0.5 then 1 else -1)
-	if punch and punch ~= self.seenPunch and now - punch.at > level.reaction then
-		self.seenPunch = punch
+	if punch and not seen[punch] and now - punch.at > level.reaction then
+		seen[punch] = true
 		local hits = foe.robot.punch.hits
 		if distance < foe.robot.punch.reach + 5 then
 			if math.random() < level.blocks then
-				self.guardUntil = punch.at + hits[#hits] + 0.25 + math.random() * 0.5
+				guard(punch.at + hits[#hits] + 0.25 + math.random() * 0.5)
 			elseif math.random() < level.boosts then
 				leap(self, across * 0.6 - way)
 			end
 		end
 	end
-	if power and power ~= self.seenPower and now - power.at > level.reaction then
-		self.seenPower = power
+	if power and not seen[power] and now - power.at > level.reaction then
+		seen[power] = true
 		local rules = foe.robot.power
 		local far = rules.reach + (rules.speed or 0) * (rules.till - rules.release)
 		if rules.kind ~= "fortress" and distance < far + 5 then
 			if math.random() < level.blocks then
-				self.guardUntil = power.at + rules.till + 0.2
+				guard(power.at + rules.till + 0.2)
 			elseif math.random() < level.boosts then
 				-- Out of a ring straight away, out of a breath or a dash to the side.
 				leap(self, if rules.kind == "nova" then -way else across)
@@ -212,8 +253,8 @@ local function defend(self: Brain, now: number, way: Vector3, distance: number)
 		end
 	end
 	local shot = foe.shot
-	if shot and shot ~= self.seenShot and now > shot.at - foe.robot.shot.charge + level.reaction then
-		self.seenShot = shot
+	if shot and not seen[shot] and now > shot.at - foe.robot.shot.charge + level.reaction then
+		seen[shot] = true
 		local from = Shot.muzzle(foe.robot, foe.pilot:root())
 		if
 			Fight.shotDamage(foe.robot.shot, shot.target, me.pilot.position) > 0
@@ -222,7 +263,7 @@ local function defend(self: Brain, now: number, way: Vector3, distance: number)
 			local roll = math.random()
 			local lands = shot.at + shot.flight - now
 			if roll < level.blocksShot then
-				self.guardUntil = now + lands + 0.2
+				guard(now + lands + 0.2)
 			elseif roll < level.blocksShot + level.runs then
 				self.dodge, self.dodgeUntil = across, now + lands
 				if math.random() < level.boosts then
@@ -269,7 +310,12 @@ local function walk(self: Brain, wish: Vector3)
 end
 
 local function think(self: Brain, now: number)
+	pick(self, now)
 	local me, foe = self.me, self.foe
+	if not foe or now < self.pauseUntil or foe.down or me.down then
+		me:rest()
+		return
+	end
 	local field, thick = me.ring.field, Fight.thick(me.robot)
 	local offset = (foe.pilot.position - me.pilot.position) * FLAT
 	local distance = math.max(offset.Magnitude, 0.1)
@@ -277,15 +323,15 @@ local function think(self: Brain, now: number)
 	-- Around the covers.
 	local toFoe = Field.way(field, me.pilot.position, foe.pilot.position, thick)
 
-	if now < self.pauseUntil or foe.down or me.down then
-		me:rest()
-		return
+	for _, other in me.foes do
+		if not other.down then
+			defend(self, other, now)
+		end
 	end
-	defend(self, now, way, distance)
 
 	me.wantsGuard = now < self.guardUntil
 	if me.wantsGuard then
-		me.aim = foe.pilot.position
+		me.aim = (self.guardFrom or foe).pilot.position
 		me.move = Vector3.zero
 		return
 	end
@@ -384,7 +430,7 @@ local function think(self: Brain, now: number)
 						self.plan, self.left, self.planUntil = "back", 1, now + 3.2
 						self.leaves = math.random() < self.level.boosts
 					elseif math.random() < 0.5 then
-						self.guardUntil = now + 1.7 + math.random() * 0.5
+						self.guardUntil, self.guardFrom = now + 1.7 + math.random() * 0.5, foe
 						self.planUntil = 0
 					end
 				end

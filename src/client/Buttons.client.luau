@@ -138,8 +138,7 @@ local wasWatching, wasInside = false, false
 
 local function refresh()
 	local mine = model ~= nil and model:GetAttribute("Driver") == Players.LocalPlayer.UserId
-	local mode = ReplicatedStorage:GetAttribute("MechMode") :: string?
-	local place = Commands.placeOf(mode, mine)
+	local place = Commands.placeOf(ReplicatedStorage:GetAttribute("MechPlace") :: string?, mine)
 	wasWatching, wasInside = Helm.watching, Helm.cockpit
 	local step = Players.LocalPlayer:GetAttribute("MechLesson") :: string?
 	local hides = if ReplicatedStorage:GetAttribute("MechFight") == "lesson" then step else nil
@@ -171,6 +170,8 @@ local function refresh()
 		end
 		local usable = command.places[place] == true
 			and (not command.needs or Players.LocalPlayer:GetAttribute(command.needs) ~= nil)
+			-- The robot stays the same for a whole cup.
+			and (command.name ~= "Choose" or not Players.LocalPlayer:GetAttribute("MechCup"))
 			and (
 				not hides
 				or Lessons.shows(hides, command.name) and command.name ~= "Choose" and command.name ~= "View"
@@ -257,7 +258,12 @@ end
 local function follow(mech: Instance)
 	local function find()
 		local mine = mech:GetAttribute("Driver") == Players.LocalPlayer.UserId
-		if mine or mech:GetAttribute("Side") == -1 and not Helm.model then
+		if
+			mine
+			or mech:GetAttribute("Side") == -1
+				and not Helm.model
+				and not (model and model.Parent and model:GetAttribute("Side") == -1)
+		then
 			model = mech
 		end
 		if model == mech then
@@ -270,11 +276,12 @@ end
 
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
 Mine.changed.Event:Connect(refresh)
-for _, name in { "MechMode", "MechFight" } do
+for _, name in { "MechPlace", "MechFight" } do
 	ReplicatedStorage:GetAttributeChangedSignal(name):Connect(refresh)
 end
 Players.LocalPlayer:GetAttributeChangedSignal("MechLesson"):Connect(refresh)
 Players.LocalPlayer:GetAttributeChangedSignal("MechDoing"):Connect(refresh)
+Players.LocalPlayer:GetAttributeChangedSignal("MechCup"):Connect(refresh)
 CollectionService:GetInstanceAddedSignal(TAG):Connect(follow)
 for _, mech in CollectionService:GetTagged(TAG) do
 	follow(mech)

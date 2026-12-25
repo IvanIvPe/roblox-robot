@@ -15,6 +15,15 @@ Plan.SIDES = 24
 -- From the middle to where a mech starts.
 Plan.HALF = 63.5
 
+-- Between two mechs of one team at the start.
+local BESIDE = 44
+
+-- Where mech number `index` of `count` on this side starts, in the frame of the arena: it looks straight over to the other side.
+function Plan.home(side: number, index: number, count: number): CFrame
+	local z = (index - (count + 1) / 2) * BESIDE
+	return CFrame.lookAt(v3(side * Plan.HALF, 0, z), v3(0, 0, z))
+end
+
 -- Cover: pillars that stop shots until they break. A mech of any size fits between them and past them.
 Plan.COVERS = {
 	v3(0, 0, 38),

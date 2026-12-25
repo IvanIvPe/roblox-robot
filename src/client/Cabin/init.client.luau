@@ -191,7 +191,7 @@ local function enter(new: Model)
 	end
 	clear = Clear.new(new, robot.scale)
 	shown, power, hit = nil, 0, 0
-	health = (new:GetAttribute("Health") :: number) / robot.health
+	health = Robots.left(new)
 	before = workspace.CurrentCamera.CFrame.Rotation
 	lag, wide = Vector2.zero, 0
 	for _, screen in guis:GetChildren() do
@@ -235,7 +235,7 @@ local function lastly(dt: number)
 		fit(ratio)
 	end
 
-	local left = (mech:GetAttribute("Health") :: number) / robot.health
+	local left = Robots.left(mech)
 	if left < health - 0.004 then
 		hit = math.clamp(hit + (health - left) * 7, 0.45, 1)
 	end

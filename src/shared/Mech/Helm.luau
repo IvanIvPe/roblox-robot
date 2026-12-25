@@ -10,6 +10,8 @@ local Helm = {
 	move = Vector3.zero,
 	-- What the crosshair points at.
 	aim = nil :: Vector3?,
+	-- The enemy that was under the crosshair last.
+	target = nil :: Model?,
 	-- The shield is held up.
 	guard = false,
 
@@ -32,6 +34,8 @@ local Helm = {
 	-- Fire it to watch the fight through the camera of the arena, and to stop that.
 	watch = Instance.new("BindableEvent"),
 	watching = false,
+	-- The board of the cup covers the middle of the screen.
+	board = false,
 	-- Fire it to change between the camera behind the mech and the one inside its head; `cockpit` is true inside.
 	view = Instance.new("BindableEvent"),
 	cockpit = false,

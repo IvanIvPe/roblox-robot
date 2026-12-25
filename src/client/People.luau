@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
+local Modes = require(Mech:WaitForChild("Modes"))
 local Robots = require(Mech:WaitForChild("Robots"))
 local Mine = require(script.Parent:WaitForChild("Mine"))
 
@@ -59,6 +60,11 @@ function People.wish(name: string, about: any?): (boolean, string?)
 	return ok, message
 end
 
+-- The game of the lobby that `player` sits in, or the usual one.
+function People.game(player: Player): Modes.Mode
+	return Modes.byId[(player:GetAttribute("MechGame") :: string?) or ""] or Modes.usual
+end
+
 -- Whoever is in the same lobby, by seat; empty without one.
 function People.lobby(): { Player }
 	local id = me:GetAttribute("MechLobby")
@@ -85,10 +91,16 @@ function People.asks(one: Player, other: Player): number?
 	return if left > 0 then left else nil
 end
 
--- "vs Ivo, 2 : 1" of a player in a fight, from their side.
+-- "vs Ivo, 2 : 1" of a player in a fight, from their side; of the other games how far they are.
 local function fight(player: Player): string
 	local room = ReplicatedStorage:FindFirstChild("MechRooms") :: any
 	room = room and room:FindFirstChild(player:GetAttribute("MechRoom") or "")
+	local game = room and room:GetAttribute("MechGame")
+	if player:GetAttribute("MechCup") then
+		return "In a cup"
+	elseif game == "waves" then
+		return `Fights wave {room:GetAttribute("MechWave") or 1}`
+	end
 	local own, theirs
 	for _, mech in if room then room:GetChildren() else {} do
 		if mech.Name == "Mech" then
@@ -101,6 +113,8 @@ local function fight(player: Player): string
 	end
 	if not own or not theirs then
 		return "Fighting"
+	elseif game == "teams" then
+		return `2 vs 2, {own:GetAttribute("Wins") or 0} : {theirs:GetAttribute("Wins") or 0}`
 	elseif not theirs:GetAttribute("Who") then
 		return "Fights the computer"
 	end
@@ -109,7 +123,6 @@ end
 
 local function row(player: Player): Row
 	local doing = People.doing(player)
-	local robot = Robots.byId[(player:GetAttribute("MechRobot") :: string?) or ""]
 	local text, wish, word, order = "Free", "challenge", "CHALLENGE", 3
 	local left = People.asks(me, player)
 	if People.asks(player, me) then
@@ -117,14 +130,16 @@ local function row(player: Player): Row
 	elseif left then
 		text, wish, word, order = `Has {math.ceil(left)} s to answer`, "cancel", "CANCEL", 1
 	elseif doing == "lobby" then
-		local id, alone = player:GetAttribute("MechLobby"), true
+		local id, count = player:GetAttribute("MechLobby"), 0
 		for _, other in Players:GetPlayers() do
-			alone = alone and (other == player or other:GetAttribute("MechLobby") ~= id)
+			count += if other:GetAttribute("MechLobby") == id then 1 else 0
 		end
-		if alone then
-			text, wish, word, order = `Waits in a lobby{if robot then ` with {robot.id}` else ""}`, "enter", "JOIN", 2
+		local mode = People.game(player)
+		text = `{mode.name} lobby, {count}/{mode.seats}`
+		if count < mode.seats then
+			wish, word, order = "enter", "JOIN", 2
 		else
-			text, wish, word, order = "In a full lobby", nil :: any, "", 5
+			wish, word, order = nil :: any, "", 5
 		end
 	elseif doing == "computer" or doing == "duel" then
 		text, wish, word, order = fight(player), "watch", "WATCH", 4

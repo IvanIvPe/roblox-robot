@@ -1,6 +1,6 @@
 --!strict
 -- The fight that this player sees, one of many on the server (attribute `MechRoom` of the player). The server only sends
--- numbers (server/Room); here they become the two mechs, and the covers of the arena look as they do in that fight. Everybody
+-- numbers (server/Room); here they become the mechs, and the covers of the arena look as they do in that fight. Everybody
 -- else on this client only knows this one fight: the attributes of the room are on ReplicatedStorage, the mechs are models
 -- in the workspace with the tag of the mechs. All of that is only on this client.
 
@@ -17,7 +17,7 @@ local player = Players.LocalPlayer
 local rooms = ReplicatedStorage:WaitForChild("MechRooms", math.huge)
 
 -- In this order when a room opens: who hears of the state of the fight reads the others.
-local WORDS = { "MechMode", "MechLevel", "MechTitle", "MechStart" }
+local WORDS = { "MechGame", "MechPlace", "MechLevel", "MechTitle", "MechStart", "MechWave" }
 local STATE = "MechFight"
 
 -- What was connected for this room, and its mechs by the folder of the server.
@@ -163,7 +163,15 @@ local Helm = require(Shared:WaitForChild("Mech"):WaitForChild("Helm"))
 local hidden: { [Humanoid]: Enum.HumanoidDisplayDistanceType } = {}
 local FIGHTS = { computer = true, duel = true }
 
+local function onFoot(): boolean
+	return Helm.model == nil and not Helm.watching
+end
+
 local function people()
+	local drives = {}
+	for _, model in shown do
+		drives[model:GetAttribute("Driver") or 0] = true
+	end
 	for _, other in Players:GetPlayers() do
 		local character = other ~= player and other.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -173,7 +181,9 @@ local function people()
 		local fights = FIGHTS[other:GetAttribute("MechDoing") :: string] == true
 		local here = if fights
 			then other:GetAttribute("MechRoom") == player:GetAttribute("MechRoom")
-			else Helm.model == nil and not Helm.watching
+				-- In a cup one also stands around and waits.
+				and (drives[other.UserId] == true or onFoot())
+			else onFoot()
 		if not here and not hidden[humanoid] then
 			hidden[humanoid] = humanoid.DisplayDistanceType
 			humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None

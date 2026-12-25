@@ -2,11 +2,15 @@
 -- What every player on this server does right now, and how two of them come to fight each other. Only the rules: no
 -- instances, and the time is an argument, so that HallCheck can play through them in a moment. Demo puts the fights into
 -- the arena.
---   free       on foot or in front of the choice; can be challenged       computer   fights the computer, nobody comes in
---   lobby      waits in a lobby, alone or with the other one              duel       fights the other one of the lobby
--- Whoever fights another player is in a lobby with them, also after a challenge: when the match is over both are back there,
--- and a rematch is one press away.
+--   free       on foot or in front of the choice; can be challenged       computer   plays against the computer, nobody comes in
+--   lobby      waits in a lobby, alone or with others                     duel       plays with the others of the lobby
+-- Whoever plays with another player is in a lobby with them, also after a challenge: when it is over they are back there,
+-- and a rematch is one press away. What they play (Modes) is up to whoever sits on the first seat.
 -- What a player asks for returns nil when it was done, or else what is wrong, in words for that player.
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Levels = require(Shared.Mech.Levels)
+local Modes = require(Shared.Mech.Modes)
 
 local Hall = {}
 Hall.__index = Hall
@@ -14,14 +18,19 @@ Hall.__index = Hall
 -- Seconds for an answer to a challenge, and until the same player may ask again after a no.
 Hall.ASK_LASTS = 15
 Hall.ASK_AGAIN = 20
--- Players in a lobby.
-Hall.SEATS = 2
 
 export type Doing = "free" | "computer" | "lobby" | "duel"
 -- A player; in HallCheck a name.
 type Who = any
--- `won`: matches in this lobby. The first seat belongs to whoever opened it.
-export type Lobby = { id: number, seats: { Who }, fighting: boolean, won: { [Who]: number } }
+-- `won`: matches in this lobby. The first seat belongs to whoever opened it. `level` is that of the computers.
+export type Lobby = {
+	id: number,
+	seats: { Who },
+	fighting: boolean,
+	won: { [Who]: number },
+	mode: string,
+	level: string,
+}
 export type Person = {
 	robot: string,
 	computer: boolean,
@@ -42,7 +51,7 @@ export type Hooks = {
 	fit: (who: Who) -> boolean,
 	-- Something that a player should know.
 	note: (who: Who, text: string) -> (),
-	-- The two in this lobby fight now.
+	-- They all play now.
 	start: (lobby: Lobby) -> (),
 }
 type Data = { people: { [Who]: Person }, hooks: Hooks, count: number }
@@ -157,7 +166,14 @@ end
 
 local function newLobby(self: Hall, seats: { Who }): Lobby
 	self.count += 1
-	local lobby: Lobby = { id = self.count, seats = seats, fighting = false, won = {} }
+	local lobby: Lobby = {
+		id = self.count,
+		seats = seats,
+		fighting = false,
+		won = {},
+		mode = Modes.usual.id,
+		level = Levels.usual.id,
+	}
 	for _, who in seats do
 		self.people[who].lobby, self.people[who].ready = lobby, false
 	end
@@ -227,8 +243,8 @@ function Hall.cancel(self: Hall, who: Who)
 	self.people[who].asks = nil
 end
 
--- A lobby of one's own: the others see it and can come in.
-function Hall.open(self: Hall, who: Who, robot: string): string?
+-- A lobby of one's own for the game `mode`: the others see it and can come in.
+function Hall.open(self: Hall, who: Who, robot: string, mode: string?, level: string?): string?
 	if self:doing(who) == "lobby" then
 		return nil
 	end
@@ -239,7 +255,30 @@ function Hall.open(self: Hall, who: Who, robot: string): string?
 	settle(self, who)
 	dismiss(self, who)
 	self.people[who].robot = robot
-	newLobby(self, { who })
+	local lobby = newLobby(self, { who })
+	lobby.mode, lobby.level = mode or lobby.mode, level or lobby.level
+	return nil
+end
+
+-- Another game or another level. Then everybody has to press FIGHT again.
+function Hall.change(self: Hall, who: Who, mode: string, level: string): string?
+	local lobby = self.people[who].lobby
+	if not lobby or lobby.fighting then
+		return "This lobby is closed."
+	elseif lobby.seats[1] ~= who then
+		return `{self.hooks.name(lobby.seats[1])} chooses the game.`
+	elseif #lobby.seats > Modes.byId[mode].seats then
+		return `Only {Modes.byId[mode].seats} players can play this.`
+	end
+	if lobby.mode ~= mode or lobby.level ~= level then
+		if lobby.mode ~= mode then
+			lobby.won = {}
+		end
+		lobby.mode, lobby.level = mode, level
+		for _, each in lobby.seats do
+			self.people[each].ready = false
+		end
+	end
 	return nil
 end
 
@@ -251,8 +290,10 @@ function Hall.enter(self: Hall, who: Who, host: Who, robot: string): string?
 		return "This lobby is closed."
 	elseif mine.lobby == lobby then
 		return nil
-	elseif lobby.fighting or #lobby.seats >= Hall.SEATS then
+	elseif #lobby.seats >= Modes.byId[lobby.mode].seats then
 		return "This lobby is full."
+	elseif lobby.fighting then
+		return "They are playing now. Try again later."
 	end
 	local wrong = loose(self, who)
 	if wrong then
@@ -262,7 +303,11 @@ function Hall.enter(self: Hall, who: Who, host: Who, robot: string): string?
 	dismiss(self, who)
 	mine.robot, mine.lobby, mine.ready = robot, lobby, false
 	table.insert(lobby.seats, who)
-	self.hooks.note(host, `{self.hooks.name(who)} is in your lobby.`)
+	for _, each in lobby.seats do
+		if each ~= who then
+			self.hooks.note(each, `{self.hooks.name(who)} is in your lobby.`)
+		end
+	end
 	return nil
 end
 
@@ -285,7 +330,7 @@ function Hall.ready(self: Hall, who: Who, robot: string, on: boolean): string?
 		return "You can't get in right now."
 	end
 	person.robot, person.ready = robot, on
-	if not on or #lobby.seats < Hall.SEATS then
+	if not on or #lobby.seats < Modes.byId[lobby.mode].least then
 		return nil
 	end
 	for _, each in lobby.seats do
@@ -302,10 +347,12 @@ function Hall.ready(self: Hall, who: Who, robot: string, on: boolean): string?
 end
 
 -- The match of this lobby is over: whoever is still there waits in it for a rematch or for somebody else.
-function Hall.over(_: Hall, lobby: Lobby, winner: Who?)
+function Hall.over(_: Hall, lobby: Lobby, winners: { Who }?)
 	lobby.fighting = false
-	if winner and #lobby.seats > 1 then
-		lobby.won[winner] = (lobby.won[winner] or 0) + 1
+	for _, winner in winners or {} do
+		if #lobby.seats > 1 and table.find(lobby.seats, winner) then
+			lobby.won[winner] = (lobby.won[winner] or 0) + 1
+		end
 	end
 end
 

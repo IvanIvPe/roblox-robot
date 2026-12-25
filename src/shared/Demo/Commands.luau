@@ -20,7 +20,7 @@ export type Command = {
 	-- Only there while the player has the attribute with this name.
 	needs: string?,
 }
--- In a mech: "alone" against the computer, "inside" against a player. Or on foot.
+-- In a mech: "alone" when nothing gets lost by getting out, or else "inside". Or on foot.
 export type Place = "alone" | "inside" | "foot"
 
 local Key = Enum.KeyCode
@@ -72,7 +72,7 @@ Commands.list = {
 		text = "Choose robot",
 		key = Key.G,
 		pad = Key.DPadDown,
-		-- Not against a player: one wrong key would give up the match.
+		-- Not against a player, in the waves or in a cup: one wrong key would give up all of it.
 		places = { alone = true, foot = true },
 		fires = "choose",
 	},
@@ -101,9 +101,9 @@ for _, command in Commands.list do
 	Commands.byName[command.name] = command
 end
 
--- `mode` as in Match.
-function Commands.placeOf(mode: string?, inside: boolean): Place
-	return if not inside then "foot" elseif mode == "solo" then "alone" else "inside"
+-- `place` is the attribute `MechPlace` of the fight that one sees, see server/Room.
+function Commands.placeOf(place: string?, inside: boolean): Place
+	return if not inside then "foot" elseif place == "alone" then "alone" else "inside"
 end
 
 return Commands
