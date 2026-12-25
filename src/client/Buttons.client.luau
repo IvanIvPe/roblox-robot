@@ -139,9 +139,8 @@ local wasWatching, wasInside = false, false
 local function refresh()
 	local mine = model ~= nil and model:GetAttribute("Driver") == Players.LocalPlayer.UserId
 	local mode = ReplicatedStorage:GetAttribute("MechMode") :: string?
-	local place = Commands.placeOf(mode, mine, Players.LocalPlayer:GetAttribute("MechPlace") ~= nil)
+	local place = Commands.placeOf(mode, mine)
 	wasWatching, wasInside = Helm.watching, Helm.cockpit
-	-- Against a player everything works from the first second.
 	local step = Players.LocalPlayer:GetAttribute("MechLesson") :: string?
 	local hides = if ReplicatedStorage:GetAttribute("MechFight") == "lesson" then step else nil
 	local count = 0
@@ -158,8 +157,9 @@ local function refresh()
 		end
 		if command.name == "Power" then
 			loading = text
-		elseif command.name == "Choose" and Mine.canUnlock() then
-			text = "New color!"
+		elseif command.name == "Choose" then
+			local doing = Players.LocalPlayer:GetAttribute("MechDoing")
+			text = if doing == "lobby" then "Back to the lobby" elseif Mine.canUnlock() then "New color!" else text
 		end
 		if UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
 			text ..= `  [{Keys.of(command, mine)}]`
@@ -269,7 +269,7 @@ for _, name in { "MechMode", "MechFight" } do
 	ReplicatedStorage:GetAttributeChangedSignal(name):Connect(refresh)
 end
 Players.LocalPlayer:GetAttributeChangedSignal("MechLesson"):Connect(refresh)
-Players.LocalPlayer:GetAttributeChangedSignal("MechPlace"):Connect(refresh)
+Players.LocalPlayer:GetAttributeChangedSignal("MechDoing"):Connect(refresh)
 CollectionService:GetInstanceAddedSignal(TAG):Connect(follow)
 for _, mech in CollectionService:GetTagged(TAG) do
 	follow(mech)

@@ -1,7 +1,6 @@
 --!strict
--- The training of one player: says when a step of Lessons is done. Against the computer it is `held`: the computer stands
--- there and does only what the player learns to answer, and nobody can be knocked out. Against a player the same steps are only
--- hints, the fight goes on as always. It lives on when the mechs are new (`use`).
+-- The training of one player: says when a step of Lessons is done. The computer stands there and does only what the player
+-- learns to answer, and nobody can be knocked out. It lives on when the mechs are new (`use`).
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Fight = require(Shared.Mech.Fight)
@@ -14,7 +13,7 @@ local Lesson = {}
 Lesson.__index = Lesson
 
 -- Nobody gets stuck: after so many seconds the next step comes in any case.
-local LONGEST, LONGEST_HINT = 25, 12
+local LONGEST = 25
 -- The computer comes to a player who hasn't found it by then.
 local COMES = 10
 -- Its punches while the player learns the shield: the first one after they had time to read, then one after the other.
@@ -29,7 +28,6 @@ local FLAT = Vector3.new(1, 0, 1)
 type Data = {
 	me: Fighter.Fighter,
 	foe: Fighter.Fighter,
-	held: boolean,
 	step: number,
 	since: number,
 	-- What was counted when this step began.
@@ -51,25 +49,20 @@ local function begin(self: Lesson, step: number)
 		elseif id == "punch" then foe.felt.punch
 		elseif id == "shield" then me.blocked
 		else 0
-	if id == "power" and self.held then
+	if id == "power" then
 		me.powerAgain = self.since
 		me:publish()
 	end
 end
 
 function Lesson.new(): Lesson
-	return setmetatable(
-		{ step = 1, since = 0, before = 0, used = false, missed = false, blowAt = 0, held = false } :: any,
-		Lesson
-	)
+	return setmetatable({ step = 1, since = 0, before = 0, used = false, missed = false, blowAt = 0 } :: any, Lesson)
 end
 
 -- From now on with these two mechs. The step that was not done begins anew.
-function Lesson.use(self: Lesson, me: Fighter.Fighter, foe: Fighter.Fighter, held: boolean)
-	self.me, self.foe, self.held = me, foe, held
-	if held then
-		me.least, foe.least = me.robot.health * KEEPS, foe.robot.health * ENEMY_KEEPS
-	end
+function Lesson.use(self: Lesson, me: Fighter.Fighter, foe: Fighter.Fighter)
+	self.me, self.foe = me, foe
+	me.least, foe.least = me.robot.health * KEEPS, foe.robot.health * ENEMY_KEEPS
 	begin(self, self.step)
 end
 
@@ -100,16 +93,16 @@ local function done(self: Lesson, id: string): boolean
 	if id == "open" then
 		return me.cannon
 	elseif id == "shoot" then
-		return if self.held then foe.felt.shot > self.before else me.shot ~= nil
+		return foe.felt.shot > self.before
 	elseif id == "close" then
 		return not me.cannon
 	elseif id == "walk" then
 		return distance(self) <= near(me, foe) + 2
 	elseif id == "punch" then
 		-- Twice, also with the blades that cut twice in one punch.
-		return foe.felt.punch >= self.before + (if self.held then 2 * #me.robot.punch.hits else 1)
+		return foe.felt.punch >= self.before + 2 * #me.robot.punch.hits
 	elseif id == "shield" then
-		return if self.held then me.blocked > self.before else me.guard
+		return me.blocked > self.before
 	end
 	-- Not before one has seen what it does.
 	self.used = self.used or me.power ~= nil
@@ -139,16 +132,14 @@ function Lesson.update(self: Lesson): boolean
 		return true
 	end
 	local now = Clock.now()
-	if self.held then
-		pose(self, step.id, now)
-	end
+	pose(self, step.id, now)
 	if step.id == "shoot" and not self.me.cannon and not self.me.shot then
 		-- Closed it again without a shot.
 		begin(self, self.step - 1)
 	elseif done(self, step.id) then
 		self.missed = false
 		begin(self, self.step + 1)
-	elseif now - self.since > (if self.held then LONGEST else LONGEST_HINT) then
+	elseif now - self.since > LONGEST then
 		self.missed = true
 		-- Without the cannon out there is nothing to shoot with or to close.
 		begin(self, math.max(self.step + 1, Lessons.index.walk))
@@ -159,9 +150,6 @@ end
 -- The training is over: the player is whole again, the enemy keeps the health it has.
 function Lesson.finish(self: Lesson)
 	self.step = #Lessons.list + 1
-	if not self.held then
-		return
-	end
 	local me, foe = self.me, self.foe
 	local left = foe.health
 	me.least, foe.least = 0, 0

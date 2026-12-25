@@ -68,14 +68,12 @@ local function follow(instance: Instance)
 		end
 	end)
 	Story.tell("join", side)
-	local act = model:WaitForChild("Act", 30) :: RemoteEvent?
-	if act then
-		act.OnClientEvent:Connect(function(name)
-			if name == "Power" and current() then
-				Story.tell("power", side)
-			end
-		end)
-	end
+	local act = model:WaitForChild("Act") :: BindableEvent
+	act.Event:Connect(function(name)
+		if name == "Power" and current() then
+			Story.tell("power", side)
+		end
+	end)
 end
 
 -- Call it when everybody listens.

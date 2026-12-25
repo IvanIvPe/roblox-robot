@@ -1,12 +1,11 @@
 --!strict
--- The screen where the player chooses a robot, and an enemy and its level for a fight against the computer. It opens once by itself when the player has arrived, and when
--- `Helm.choose` fires. While it is open `Helm.choosing` is true, the camera is in the hangar of Stage and the character
--- stands still. It closes with the X, or when this player drives a mech.
+-- The screen where the player chooses a robot and whom to fight: the computer with its robot and level, or a real player, by
+-- a challenge or in a lobby (server/Hall). It opens once by itself when the player has arrived, when `Helm.choose` fires, and
+-- after a match against a player: both are in the lobby then. While it is open `Helm.choosing` is true, the camera is in the
+-- hangar of Stage and the character stands still. It closes with the X, or when this player drives a mech.
 
-local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
-local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
@@ -15,6 +14,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local Keys = require(script.Parent:WaitForChild("Keys"))
 local Mine = require(script.Parent:WaitForChild("Mine"))
+local Models = require(script.Parent:WaitForChild("Models"))
+local People = require(script.Parent:WaitForChild("People"))
 local Panel = require(script:WaitForChild("Panel"))
 local Stage = require(script:WaitForChild("Stage"))
 
@@ -25,11 +26,8 @@ local Helm = require(Mech:WaitForChild("Helm"))
 local Levels = require(Mech:WaitForChild("Levels"))
 local Paints = require(Mech:WaitForChild("Paints"))
 local Points = require(Mech:WaitForChild("Points"))
-local Pose = require(Mech:WaitForChild("Pose"))
 local Robots = require(Mech:WaitForChild("Robots"))
 local Sounds = require(Mech:WaitForChild("Sounds"))
-local mech = require(Mech) :: any
-local TAG, FOLDER = mech.TAG, mech.FOLDER
 
 local USUAL_VIEW = 70
 local player = Players.LocalPlayer
@@ -46,12 +44,15 @@ local PATIENCE = 5
 local GETS_OUT = 3
 -- A paint that the player has is worn as soon as they have looked at it for this long.
 local WEARS = 0.3
+-- The server hears of another robot in the lobby after this time.
+local TELLS = 0.25
+-- How often the seconds of a challenge are written anew.
+local TICKS = 0.25
 -- Radians for one screen width, and for a second with the thumbstick.
 local DRAG, STICK = 5, 2.6
 
 -- The finished models that have arrived, by id.
-local templates: { [string]: Model } = {}
-local watching = false
+local templates = Models.ready
 
 local stage: Stage.Stage?
 local connections: { RBXScriptConnection } = {}
@@ -75,11 +76,15 @@ local shownReady = false
 -- 0 is a random enemy.
 local enemy = 0
 local level = table.find(Levels.list, Levels.usual) or 1
+-- The player wants to fight a real player, and the one in the list that the keys are on.
+local players = false
+local rival: Player?
 -- What was before, for the way back.
-local before: { frame: CFrame, fov: number, prompts: boolean, touch: boolean, players: boolean }?
+local before: { frame: CFrame, fov: number, touch: boolean, players: boolean }?
 
 local panel: Panel.Panel
 local hints: () -> ()
+local look: () -> ()
 local padKey = Keys.name
 
 local tick, picked, go = Sounds.around("Tick"), Sounds.around("Pick"), Sounds.around("Go")
@@ -113,40 +118,24 @@ local function cut()
 	lift:Play()
 end
 
+-- What the plate is about now. New players only fight the computer.
+local function view(): Panel.View
+	return if People.doing(player) == "lobby" then "lobby" elseif players and not fresh then "players" else "computer"
+end
+
 local function refresh()
 	local ready = templates[chosen.id] ~= nil
-	panel:turn(if busy then "starting" elseif ready then "ready" else "building")
+	local waits = view() == "lobby" and player:GetAttribute("MechReady") == true
+	panel:turn(if busy then "starting" elseif not ready then "building" elseif waits then "waiting" else "ready")
 end
 
 -- The robots are built one after another while the server starts.
-local function watch()
-	if watching then
-		return
+local function built(id: string)
+	if stage then
+		stage:warm(Robots.byId[id], templates[id])
 	end
-	watching = true
-	for _, robot in Robots.list do
-		task.spawn(function()
-			local folder = ReplicatedStorage:WaitForChild(FOLDER)
-			local model = folder:FindFirstChild(robot.id)
-			while not model do
-				folder.ChildAdded:Wait()
-				model = folder:FindFirstChild(robot.id)
-			end
-			-- The pieces may come after the model. A copy must have them all.
-			Pose.bind(model :: Model)
-			local count
-			repeat
-				count = #model:GetDescendants()
-				task.wait(0.3)
-			until #model:GetDescendants() == count
-			templates[robot.id] = model :: Model
-			if stage then
-				stage:warm(robot, model :: Model)
-			end
-			panel:ready(robot.id)
-			refresh()
-		end)
-	end
+	panel:ready(id)
+	refresh()
 end
 
 -- Writes the robot and its paint on the screen.
@@ -159,10 +148,12 @@ local function take(id: string)
 	chosen = Robots.byId[id]
 	paint = if Mine.save then Points.wearing(Mine.save, id) else Paints.USUAL
 	changed = os.clock()
+	People.robot = id
 	present()
-	refresh()
+	look()
 end
 
+local told = 0
 local function pick(id: string)
 	if busy or id == chosen.id then
 		return
@@ -170,6 +161,13 @@ local function pick(id: string)
 	touched = true
 	Sounds.play(picked)
 	take(id)
+	told += 1
+	local mine = told
+	task.delay(TELLS, function()
+		if mine == told and view() == "lobby" then
+			People.wish("robot")
+		end
+	end)
 end
 
 -- Tells the server which paint to wear or to buy.
@@ -265,6 +263,8 @@ local function saveChanged()
 		-- What was fought with the last time.
 		if Robots.byId[save.Robot] then
 			chosen = Robots.byId[save.Robot]
+			-- The server must hear of the one that is on the screen.
+			People.robot = chosen.id
 		end
 		for i, each in Levels.list do
 			if each.id == save.Level then
@@ -287,8 +287,28 @@ local function move(way: number)
 	end
 end
 
+-- Up and down in the list of players.
+local function changeRival(way: number)
+	local rows = People.rows()
+	local index = 0
+	for i, row in rows do
+		index = if row.player == rival then i else index
+	end
+	if #rows > 0 then
+		index = if index == 0 then 1 else (index - 1 + way) % #rows + 1
+		rival = rows[index].player
+		Sounds.play(tick)
+		look()
+		panel.rivals:reach(index)
+	end
+end
+
 local function changeEnemy(way: number)
-	if busy or fresh then
+	if view() == "players" then
+		-- The list goes down, the enemies go up.
+		changeRival(-way)
+		return
+	elseif busy or fresh or view() ~= "computer" then
 		return
 	end
 	enemy = (enemy + way) % (#Robots.list + 1)
@@ -297,7 +317,7 @@ local function changeEnemy(way: number)
 end
 
 local function changeLevel(way: number)
-	if busy or fresh then
+	if busy or fresh or view() ~= "computer" then
 		return
 	end
 	level = (level - 1 + way) % #Levels.list + 1
@@ -305,28 +325,52 @@ local function changeLevel(way: number)
 	panel:against(Robots.list[enemy], Levels.list[level])
 end
 
--- Whether the big button starts a fight against the computer, against a player, or puts this one in the line.
-local function look()
-	local mode = ReplicatedStorage:GetAttribute("MechMode")
-	local names = {}
-	for _, model in CollectionService:GetTagged(TAG) do
-		local who = model:GetAttribute("Who")
-		if who then
-			table.insert(names, who)
+-- Everything that is about whom to fight.
+function look()
+	local now = view()
+	local seats = People.lobby()
+	local keys = UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
+	local call = "FIGHT!"
+	if now == "players" then
+		call = "OPEN A LOBBY"
+		local rows = People.rows()
+		local there = false
+		for _, row in rows do
+			there = there or row.player == rival
+		end
+		if not there then
+			rival = if rows[1] then rows[1].player else nil
+		end
+		panel.rivals:show(rows, rival, if keys then "[E]" else "")
+	elseif now == "lobby" then
+		panel.rivals:sit(seats, if keys then "[E]" else "")
+		if player:GetAttribute("MechReady") then
+			local other = if seats[1] == player then seats[2] else seats[1]
+			call = `WAITING FOR {if other then string.upper(other.DisplayName) else "A PLAYER"}...`
 		end
 	end
-	if mode == "versus" or ReplicatedStorage:GetAttribute("MechShut") then
-		local waiting = (ReplicatedStorage:GetAttribute("MechLine") :: number?) or 0
-		panel:situation(
-			"JOIN THE LINE",
-			if waiting > 0 then `FIGHTING NOW, {waiting} IN THE LINE` else "FIGHTING NOW",
-			table.concat(names, " vs ")
-		)
-	elseif mode == "solo" then
-		panel:situation("CHALLENGE!", "FIGHTS THE COMPUTER", names[1] or "A player")
-	else
-		panel:situation("FIGHT!")
+	panel:turnTo(now, call)
+	refresh()
+end
+
+local function choosePlayers(on: boolean)
+	if busy or fresh or players == on or view() == "lobby" then
+		return
 	end
+	players = on
+	touched = true
+	Sounds.play(tick)
+	look()
+	hints()
+end
+
+-- Asks the server for something about another player and says what is wrong with it. Yields.
+local function ask(name: string, about: any?): boolean
+	local ok, message = People.wish(name, about)
+	if not ok and message and Helm.choosing then
+		panel:say(message)
+	end
+	return ok
 end
 
 local function humanoidOf(): Humanoid?
@@ -410,7 +454,6 @@ local function close()
 	local old = before
 	before = nil
 	if old then
-		ProximityPromptService.Enabled = old.prompts
 		GuiService.TouchControlsEnabled = old.touch
 		pcall(function()
 			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, old.players)
@@ -425,8 +468,41 @@ local function close()
 	end
 end
 
+-- What a press on a player in the list does.
+local function press(row: People.Row)
+	if busy or not row.wish or not Helm.choosing then
+		return
+	end
+	touched, rival = true, row.player
+	Sounds.play(picked)
+	look()
+	wear()
+	if ask(row.wish, row.player.UserId) and row.wish == "watch" then
+		close()
+		Helm.watch:Fire()
+	end
+end
+
+local function leaveLobby()
+	Sounds.play(tick)
+	players = true
+	ask("quit")
+end
+
 local function fight()
 	if busy or not Helm.choosing or not templates[chosen.id] then
+		return
+	end
+	local now = view()
+	if now ~= "computer" then
+		touched = true
+		Sounds.play(if now == "lobby" then go else picked)
+		wear()
+		if now == "players" then
+			ask("open")
+		else
+			ask("ready", player:GetAttribute("MechReady") ~= true)
+		end
 		return
 	end
 	busy = true
@@ -446,11 +522,7 @@ local function fight()
 	if mine ~= opening then
 		return
 	end
-	if reached and ok and message == "line" then
-		-- Watch shows the fight until it is this player's turn.
-		close()
-		return
-	elseif reached and ok then
+	if reached and ok then
 		-- `draw` closes the screen as soon as the player sits in the robot.
 		task.wait(PATIENCE)
 		if mine == opening then
@@ -473,10 +545,13 @@ function hints()
 		)
 		panel.colors:hint(`[{padKey(Enum.KeyCode.ButtonY)}]`, `[{padKey(Enum.KeyCode.ButtonR2)}]`)
 	elseif input == Enum.PreferredInput.KeyboardAndMouse then
-		-- Against a player there is no enemy and no level to choose.
-		local mode = ReplicatedStorage:GetAttribute("MechMode")
-		local computer = if mode == "versus" or mode == "solo" or fresh then "" else "    W / S  enemy    Q / E  level"
-		panel:hints("[Enter]", `A / D  robot{computer}    Drag  turn    X  close`)
+		local now = view()
+		local more = if fresh
+			then ""
+			elseif now == "computer" then "    W / S  enemy    Q / E  level    C  vs player"
+			elseif now == "players" then "    W / S  player    C  vs computer"
+			else ""
+		panel:hints("[Enter]", `A / D  robot{more}    X  close`)
 		panel.colors:hint("[F]", "[R]")
 	else
 		panel:hints("", "Drag to turn the robot")
@@ -574,11 +649,9 @@ local function open()
 		frame = camera.CFrame,
 		-- Not the wide one of the cockpit: the driver may be on foot when this screen closes.
 		fov = if Helm.cockpit and Helm.model then USUAL_VIEW else camera.FieldOfView,
-		prompts = ProximityPromptService.Enabled,
 		touch = GuiService.TouchControlsEnabled,
 		players = StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList),
 	}
-	ProximityPromptService.Enabled = false
 	GuiService.TouchControlsEnabled = false
 	-- The list of players lies where our plate is.
 	pcall(function()
@@ -602,12 +675,10 @@ local function open()
 	changed = 0
 	panel:against(Robots.list[enemy], Levels.list[level])
 	look()
-	refresh()
 	panel.gui.Enabled = true
 	panel:arrange()
 	context.Enabled = true
 	hints()
-	watch()
 
 	dragged = nil
 	table.insert(connections, RunService.PreSimulation:Connect(animate))
@@ -615,12 +686,23 @@ local function open()
 	table.insert(connections, UserInputService.InputChanged:Connect(drag))
 	table.insert(connections, UserInputService.InputEnded:Connect(endDrag))
 	table.insert(connections, UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(hints))
-	for _, name in { "MechMode", "MechLine", "MechShut" } do
-		table.insert(connections, ReplicatedStorage:GetAttributeChangedSignal(name):Connect(look))
-		table.insert(connections, ReplicatedStorage:GetAttributeChangedSignal(name):Connect(hints))
-	end
-	-- The names come with the mechs.
-	table.insert(connections, CollectionService:GetInstanceAddedSignal(TAG):Connect(look))
+	table.insert(
+		connections,
+		People.changed.Event:Connect(function()
+			look()
+			hints()
+		end)
+	)
+	-- The score of the others and the seconds of a challenge.
+	local mine = opening
+	task.spawn(function()
+		while mine == opening do
+			task.wait(TICKS)
+			if mine == opening and view() == "players" then
+				look()
+			end
+		end
+	end)
 	RunService:BindToRenderStep("MechChooseHold", Enum.RenderPriority.Input.Value + 1, hold)
 	RunService:BindToRenderStep("MechChooseView", Enum.RenderPriority.Camera.Value, draw)
 end
@@ -635,9 +717,16 @@ panel = Panel.new({
 	level = function()
 		changeLevel(1)
 	end,
+	tab = choosePlayers,
+	rival = press,
+	leave = leaveLobby,
 	fight = fight,
 	close = close,
 })
+for id in templates do
+	built(id)
+end
+Models.arrived.Event:Connect(built)
 
 local Key = Enum.KeyCode
 action("Before", { Key.A, Key.Left, Key.ButtonL1 }, function()
@@ -656,14 +745,28 @@ action("LevelBefore", { Key.Q }, function()
 	changeLevel(-1)
 end)
 action("LevelNext", { Key.E }, function()
-	changeLevel(1)
+	if view() == "lobby" then
+		leaveLobby()
+	elseif view() == "players" then
+		for _, row in People.rows() do
+			if row.player == rival then
+				press(row)
+				return
+			end
+		end
+	else
+		changeLevel(1)
+	end
+end)
+action("Tab", { Key.C, Key.ButtonL2 }, function()
+	choosePlayers(not players)
 end)
 action("Paint", { Key.F, Key.ButtonY }, nextPaint)
 action("Unlock", { Key.R, Key.ButtonR2 }, unlock)
 action("Fight", { Key.Return, Key.KeypadEnter, Key.ButtonX }, fight)
 action("Close", { Key.X, Key.Backspace, Key.ButtonB }, close)
 -- Nothing happens on these; they must not reach the game behind the screen.
-action("Nothing", { Key.Space, Key.T, Key.C, Key.G, Key.ButtonL2 })
+action("Nothing", { Key.Space, Key.T, Key.G })
 context.Parent = ReplicatedStorage
 
 local gui = player:WaitForChild("PlayerGui")
@@ -682,9 +785,28 @@ Helm.choose.Event:Connect(function()
 	open()
 end)
 Mine.changed.Event:Connect(saveChanged)
-saveChanged()
+saveChanged();
+(ReplicatedStorage:WaitForChild("MechNote") :: RemoteEvent).OnClientEvent:Connect(function(message: string)
+	if Helm.choosing then
+		panel:say(message)
+	end
+end)
 
--- Once by itself, when nothing lies over the game any more. While others fight one can challenge them or join the line.
+-- After a match against a player both are in their lobby.
+local did = People.doing(player)
+player:GetAttributeChangedSignal("MechDoing"):Connect(function()
+	local fought = did == "duel"
+	did = People.doing(player)
+	if did == "lobby" and fought then
+		local began = os.clock()
+		while Helm.model and os.clock() - began < GETS_OUT do
+			task.wait()
+		end
+		open()
+	end
+end)
+
+-- Once by itself, when nothing lies over the game any more.
 while player.Presence ~= Enum.PlayerPresence.Connected do
 	player:GetPropertyChangedSignal("Presence"):Wait()
 end

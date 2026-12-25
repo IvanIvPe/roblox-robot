@@ -1,14 +1,13 @@
 --!strict
 -- The arena in the test place: what mechs and players can't walk through (at once), the covers, and the models of it all
 -- (they take some seconds). The numbers are in shared/Arena/Plan, the look in shared/Arena/Look.
+-- There is one for all fights. Which covers are broken in the fight that a client sees, that client writes on them (client/Seen).
 
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Plan = require(Shared.Arena.Plan)
 local Field = require(Shared.Mech.Field)
-
-local Ring = require(script.Parent.Ring)
 
 local Arena = {}
 Arena.__index = Arena
@@ -25,7 +24,6 @@ type Data = {
 	at: CFrame,
 	model: Model,
 	covers: { Model },
-	ring: Ring.Ring,
 	-- Where the first and the second mech start, looking at each other.
 	homes: { CFrame },
 }
@@ -87,14 +85,6 @@ function Arena.new(ground: CFrame): Arena
 		cover.Parent = workspace
 		covers[i] = cover
 	end
-	local ring = Ring.new(at, function(index, share, standing, from)
-		local cover = covers[index]
-		cover:SetAttribute("From", from)
-		cover:SetAttribute("Health", share)
-		cover:SetAttribute("Standing", standing);
-		(cover :: any).Solid.CanCollide = standing;
-		(cover :: any).Solid.CanQuery = standing
-	end)
 	CollectionService:AddTag(model, Plan.TAG)
 	model.Parent = workspace
 
@@ -104,7 +94,6 @@ function Arena.new(ground: CFrame): Arena
 			at = at,
 			model = model,
 			covers = covers,
-			ring = ring,
 			homes = {
 				CFrame.lookAt(first.Position, second.Position),
 				CFrame.lookAt(second.Position, first.Position),

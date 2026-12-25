@@ -13,8 +13,7 @@ local Mech = {}
 
 -- Every model with this tag comes alive on the clients.
 Mech.TAG = "Mech"
--- In ReplicatedStorage: one finished model of every robot, named after its id. The server copies its mechs from it, a
--- client may copy it to show a robot.
+-- In ReplicatedStorage: one finished model of every robot, named after its id. The clients copy their mechs from it.
 Mech.FOLDER = "MechRobots"
 
 export type Built = { model: Model, pieces: number, parts: number, triangles: number }
@@ -141,12 +140,12 @@ function Mech.build(ground: CFrame, id: string): Built
 	pictures.Parent = model
 	Mech.paint(model, Paints.USUAL)
 
-	-- Tells the clients about a shot before it is fired; see Puppet.
-	local shot = Instance.new("RemoteEvent")
+	-- Fired on the client: a shot before it leaves the barrel; see Puppet.
+	local shot = Instance.new("BindableEvent")
 	shot.Name = "Shot"
 	shot.Parent = model
 	-- The same for a punch and a power, and for what a hit does to this mech.
-	local act = Instance.new("RemoteEvent")
+	local act = Instance.new("BindableEvent")
 	act.Name = "Act"
 	act.Parent = model
 

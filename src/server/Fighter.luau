@@ -28,7 +28,8 @@ type Fired = { at: number, target: Vector3, flight: number, gone: boolean }
 type Punch = { at: number, stepped: boolean, done: number }
 type Power = { at: number, done: number }
 type Data = {
-	model: Model,
+	-- Carries the attributes for the clients. On the server there is no model, only numbers.
+	model: Instance,
 	robot: Robots.Robot,
 	pilot: Pilot.Pilot,
 	ring: Ring.Ring,
@@ -83,14 +84,14 @@ type Data = {
 	sincePublish: number,
 	-- Set by the arena: that it is down.
 	onDown: () -> (),
-	-- Tells the clients through the RemoteEvents `Shot` and `Act` of the model.
+	-- Set by the arena: tells the clients of a `Shot` or an `Act`, see Puppet.
 	tell: (event: string, ...any) -> (),
 }
 export type Fighter = typeof(setmetatable({} :: Data, Fighter))
 
 local function nothing() end
 
-function Fighter.new(model: Model, robot: Robots.Robot, home: CFrame, ring: Ring.Ring): Fighter
+function Fighter.new(model: Instance, robot: Robots.Robot, home: CFrame, ring: Ring.Ring): Fighter
 	model:SetAttribute("FieldCenter", ring.field.center)
 	model:SetAttribute("FieldRadius", ring.field.radius)
 	model:SetAttribute("FieldWall", ring.field.wall)
@@ -135,9 +136,7 @@ function Fighter.new(model: Model, robot: Robots.Robot, home: CFrame, ring: Ring
 			wins = 0,
 			sincePublish = 0,
 			onDown = nothing,
-			tell = function(event: string, ...)
-				(model:FindFirstChild(event) :: RemoteEvent):FireAllClients(...)
-			end,
+			tell = nothing,
 		} :: Data,
 		Fighter
 	)
@@ -273,18 +272,24 @@ function Fighter.revive(self: Fighter)
 	self:publish()
 end
 
+-- Knocked out.
+function Fighter.fall(self: Fighter)
+	self:rest()
+	self.health = 0
+	self.down, self.guard, self.punch, self.power, self.later = true, false, nil, nil, nil
+	self.chillUntil, self.burning, self.fortressUntil = 0, 0, 0
+	if self:charging() then
+		self.shot = nil
+	end
+end
+
 local function lose(self: Fighter, damage: number)
 	if not self.counts then
 		return
 	end
 	self.health = math.max(self.health - damage, math.min(self.least, self.health))
 	if self.health <= 0 then
-		self:rest()
-		self.down, self.guard, self.punch, self.power, self.later = true, false, nil, nil, nil
-		self.chillUntil, self.burning, self.fortressUntil = 0, 0, 0
-		if self:charging() then
-			self.shot = nil
-		end
+		self:fall()
 		self.onDown()
 	end
 end

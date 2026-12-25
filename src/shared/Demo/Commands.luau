@@ -20,9 +20,8 @@ export type Command = {
 	-- Only there while the player has the attribute with this name.
 	needs: string?,
 }
--- In a mech: "alone" against the computer, "inside" against a player. On foot: "line" waits for a fight, "free" nobody
--- fights, "duel" two computers do, "fight" others do.
-export type Place = "alone" | "inside" | "line" | "free" | "duel" | "fight"
+-- In a mech: "alone" against the computer, "inside" against a player. Or on foot.
+export type Place = "alone" | "inside" | "foot"
 
 local Key = Enum.KeyCode
 local INSIDE: { [Place]: boolean } = { alone = true, inside = true }
@@ -73,7 +72,7 @@ Commands.list = {
 		key = Key.G,
 		pad = Key.DPadDown,
 		-- Not against a player: one wrong key would give up the match.
-		places = { alone = true, free = true, duel = true, fight = true },
+		places = { alone = true, foot = true },
 		fires = "choose",
 	},
 	{
@@ -82,7 +81,7 @@ Commands.list = {
 		on = "Stop watching",
 		key = Key.T,
 		pad = Key.DPadLeft,
-		places = { duel = true, fight = true, line = true },
+		places = { foot = true },
 		fires = "watch",
 	},
 	{
@@ -94,7 +93,6 @@ Commands.list = {
 		needs = "MechLesson",
 	},
 	{ name = "Leave", text = "Get out", key = Key.E, pad = Key.ButtonB, places = INSIDE },
-	{ name = "LeaveLine", text = "Leave the line", key = Key.E, pad = Key.ButtonB, places = { line = true } },
 } :: { Command }
 
 Commands.byName = {} :: { [string]: Command }
@@ -103,13 +101,8 @@ for _, command in Commands.list do
 end
 
 -- `mode` as in Match.
-function Commands.placeOf(mode: string?, inside: boolean, waiting: boolean): Place
-	return if inside
-		then if mode == "solo" then "alone" else "inside"
-		elseif waiting then "line"
-		elseif mode == "duel" then "duel"
-		elseif mode == "solo" or mode == "versus" then "fight"
-		else "free"
+function Commands.placeOf(mode: string?, inside: boolean): Place
+	return if not inside then "foot" elseif mode == "solo" then "alone" else "inside"
 end
 
 return Commands

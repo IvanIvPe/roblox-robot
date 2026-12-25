@@ -2,7 +2,8 @@
 -- Moves a mech on this client. The server only says where it goes and what it holds, in the attributes of the model:
 -- `Goal` and `Root` (CFrame), `Cannon`, `Guard`, `Down`, `Cheer` (boolean), `Open` (seconds), `Target` (Vector3 or nothing),
 -- `Health`, and until when it is frozen or in its fortress (`ChillUntil`, `FortressUntil`, by the clock of the server). A shot
--- comes through the RemoteEvent `Shot` in the model, before it is fired; a punch, a power and a hit through `Act`.
+-- comes through the BindableEvent `Shot` in the model, before it is fired; a punch, a power and a hit through `Act`. The model
+-- is only on this client: client/Seen makes it and brings the news of the server into it.
 -- Every client computes the pose and the effects itself. With `Driven` it goes where `Move` says; when the player of this
 -- client is the driver (`Driver`, a user id), at once by the wishes in Helm.
 
@@ -75,13 +76,13 @@ function Puppet.attach(model: Model): () -> ()
 
 	local shot: Effects.Fired?
 	local charge = 0
-	local announced = (model:WaitForChild("Shot") :: RemoteEvent).OnClientEvent:Connect(function(at, target, flight)
+	local announced = (model:WaitForChild("Shot") :: BindableEvent).Event:Connect(function(at, target, flight)
 		shot = { at = at, target = target, flight = flight }
 		charge = 0
 		effects:charge()
 	end)
 
-	local acts = (model:WaitForChild("Act") :: RemoteEvent).OnClientEvent:Connect(function(name, ...)
+	local acts = (model:WaitForChild("Act") :: BindableEvent).Event:Connect(function(name, ...)
 		if name == "Punch" then
 			punchAt, stepped, struck = ..., false, 0
 			effects:punch()

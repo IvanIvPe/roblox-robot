@@ -1,82 +1,66 @@
 --!strict
--- The fights in the arena: two mechs that face each other. A player chooses a robot and fights against the
--- computer; a second player takes the place of the computer, the others wait in a line and watch. Match has the rules for
--- who fights whom, here they are put into the arena. A new player gets a training first (Lesson). Players only send wishes; what they do is decided here and in Fighter.
+-- The game: every player chooses a robot, and either fights the computer, where nobody comes in, or another player on this
+-- server, by a challenge or in a lobby. Hall has the rules for who is with whom, Room is one running fight; here both come
+-- together with the players. Whoever fights nobody sees two computers fight, or the fight they want to watch.
+-- Players only send wishes, all of them are checked here.
+--
+-- Every client reads these attributes of the players: `MechDoing` (as in Hall, or "new": still learns), `MechRobot`,
+-- `MechLobby` (its number) and `MechSeat` there, `MechReady`, `MechWon` (matches in this lobby), `MechAsks` (the user id of
+-- whoever they have challenged) and `MechAsksUntil`, `MechRoom` (the fight they see), `MechLesson` (see Lesson).
 
-local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Arena = require(script.Parent.Arena)
-local Brain = require(script.Parent.Brain)
-local Clock = require(script.Parent.Clock)
 local Cockpit = require(script.Parent.Cockpit)
-local Fighter = require(script.Parent.Fighter)
-local Funnel = require(script.Parent.Funnel)
 local Ground = require(script.Parent.Ground)
+local Hall = require(script.Parent.Hall)
 local Lesson = require(script.Parent.Lesson)
-local Match = require(script.Parent.Match)
 local Progress = require(script.Parent.Progress)
+local Room = require(script.Parent.Room)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Commands = require(Shared.Demo.Commands)
 local Cabins = require(Shared.Mech.Cabins)
-local Field = require(Shared.Mech.Field)
-local Fight = require(Shared.Mech.Fight)
-local Lessons = require(Shared.Mech.Lessons)
 local Levels = require(Shared.Mech.Levels)
 local Mech = require(Shared.Mech)
-local Paints = require(Shared.Mech.Paints)
 local Robots = require(Shared.Mech.Robots)
 local Templates = require(Shared.Mech.Templates)
 
 local FLAT = Vector3.new(1, 0, 1)
-local SIDES = { -1, 1 }
 -- Seen from the spawn: the middle of the arena, and which way the first mech stands from there.
 local MIDDLE, TO_HERO = Vector3.new(27, 0, -80), Vector3.new(-122, 0, 36)
-local COOLDOWN = 0.2
--- Room around a player who gets out.
-local PERSON = 4
--- A player may choose again after this time: every choice builds two mechs. Whoever has just walked out on another player
--- waits longer, or one could stop every fight.
-local CHOOSE_AGAIN, WALKED_OUT = 2, 8
--- When nothing is heard from the driver for SILENCE seconds, the mech stops.
-local SILENCE = 1
--- A player who does nothing for so long makes room, when other players wait for something to happen.
-local AWAY = 40
--- Nobody moves until the countdown is over.
-local COUNT = 3
--- Seconds before the computer attacks: in a duel, and after both got up again.
-local START_PAUSE, ROUND_PAUSE = 2.2, Fight.RISE + 1.6
--- The words about a won match stay this much longer than those about a round.
-local MATCH_PAUSE = 1.5
--- Whoever leaves later than this has given up the match: the other player gets it.
-local GIVES_UP = 15
--- When nobody has fought for so long, the computer fights against itself: an arena is never dead.
-local SHOW_AFTER = 25
--- The first fight of a new player is left alone, but whoever waits doesn't wait longer than this.
-local PATIENT = 75
+-- Seconds between two presses in a mech, two fights against the computer, two other wishes, and two challenges.
+local COOLDOWN, CHOOSE_AGAIN, WISH_AGAIN, ASK_AGAIN = 0.2, 1.5, 0.1, 1
+-- The attributes of the players are written after every change, and this often for everything that nobody tells.
+local WRITES = 0.5
+-- The fight of two computers, for whoever sees nothing else.
+local SHOW = "show"
+local WALKED = "You can't get in right now"
 
-local remote = Instance.new("RemoteEvent")
-remote.Name = "MechCommand"
-remote.Parent = ReplicatedStorage
+local function remote(class: string, name: string): any
+	local new = Instance.new(class) :: any
+	new.Name = name
+	new.Parent = ReplicatedStorage
+	return new
+end
+local commandRemote: RemoteEvent = remote("RemoteEvent", "MechCommand")
 -- What the driver holds: their time, where to walk, what to aim at, the shield. Many times a second, so a lost one does
 -- not matter.
-local helmRemote = Instance.new("UnreliableRemoteEvent")
-helmRemote.Name = "MechHelm"
-helmRemote.Parent = ReplicatedStorage
--- What a player has chosen: `(robot, enemy or nil, level) -> (ok, "fight" or "line", or what is wrong)`.
-local chooseRemote = Instance.new("RemoteFunction")
-chooseRemote.Name = "MechChoose"
-chooseRemote.Parent = ReplicatedStorage
+local helmRemote: UnreliableRemoteEvent = remote("UnreliableRemoteEvent", "MechHelm")
+-- A fight against the computer: `(robot, enemy or nil, level) -> (ok, what is wrong)`.
+local chooseRemote: RemoteFunction = remote("RemoteFunction", "MechChoose")
+-- Everything about other players: `(wish, robot, player or true/false) -> (ok, what is wrong)`, see `wishes`.
+local hallRemote: RemoteFunction = remote("RemoteFunction", "MechHall")
 -- A few words for one player.
-local noteRemote = Instance.new("RemoteEvent")
-noteRemote.Name = "MechNote"
-noteRemote.Parent = ReplicatedStorage
+local noteRemote: RemoteEvent = remote("RemoteEvent", "MechNote")
+-- What a mech does, for whoever sees it: `(its folder, "Shot" or "Act", ...)`.
+local tellRemote: RemoteEvent = remote("RemoteEvent", "MechTell")
 
-function Progress.note(player: Player, message: string)
-	noteRemote:FireClient(player, message)
+local function note(player: Player, text: string)
+	noteRemote:FireClient(player, text)
 end
+Progress.note = note
 -- Before anything that waits: a player may be here already.
 Progress.start()
 
@@ -99,9 +83,9 @@ task.spawn(function()
 end)
 
 local arena = Arena.new(CFrame.fromMatrix(entrance * MIDDLE, entrance:VectorToWorldSpace(-TO_HERO.Unit), Vector3.yAxis))
-local ring = arena.ring
 
--- One of each robot. They are built one after the other: the first two can fight while the rest and the arena are still made.
+-- One of each robot, for the clients. They are built one after the other: the first two can fight while the rest and the arena are still
+-- made.
 local robotsFolder = Instance.new("Folder")
 robotsFolder.Name = Mech.FOLDER
 robotsFolder.Parent = ReplicatedStorage
@@ -116,659 +100,367 @@ task.spawn(function()
 	end
 end)
 
--- One corner of the arena with whoever fights there.
-type Place = {
-	home: CFrame,
-	cockpit: Cockpit.Cockpit,
-	fighter: Fighter.Fighter,
-	brain: Brain.Brain,
-	-- When the last wishes of its driver came, when they were sent, and when the driver did something.
-	heard: number,
-	sent: number,
-	active: number,
-}
-local places: { [number]: Place } = {}
-local match: Match.Match
--- Until then both stand still.
-local startAt = 0
--- When this round began, or will begin.
-local begun = 0
--- When the round is over: the time the next one begins, and whether the match was decided.
-local againAt: number?
-local decided = false
-
--- What each player has chosen for the computer, and when they may choose again.
-local levels: { [Player]: Levels.Level } = {}
-local chooseAt: { [Player]: number } = {}
-local lastCommand: { [Player]: number } = {}
--- Who still learns, and the training that the computer stands still for.
+local rooms: { [string]: Room.Room } = {}
+local count = 0
+-- The room a player fights in, and the one they want to watch.
+local inside: { [Player]: Room.Room } = {}
+local watched: { [Player]: string } = {}
+-- Who still learns: it goes on where it was when they come back into a mech.
 local lessons: { [Player]: Lesson.Lesson } = {}
-local training: Lesson.Lesson?
--- Seconds since the last fight, and since somebody waits for the end of a first fight.
-local idle, waited = 0, 0
+-- When each player wished something the last time, by kind.
+local last: { [Player]: { [string]: number } } = {}
 
-local function publish(name: string, value: any)
-	ReplicatedStorage:SetAttribute(name, value)
+local hall: Hall.Hall
+
+-- Whether this wish comes too soon after the one before.
+local function hurried(player: Player, kind: string, seconds: number): boolean
+	local times = last[player]
+	local clock = os.clock()
+	if not times or clock - (times[kind] or -math.huge) < seconds then
+		return true
+	end
+	times[kind] = clock
+	return false
 end
 
-local function randomRobot(except: string?): string
+-- The fight this player sees.
+local function sees(player: Player): string
+	local own, other = inside[player], watched[player]
+	return if own then own.id elseif other and rooms[other] then other else SHOW
+end
+
+local function write()
+	for _, player in Players:GetPlayers() do
+		local person = hall.people[player]
+		if not person then
+			continue
+		end
+		local lobby = person.lobby
+		local doing: string = hall:doing(player)
+		if doing == "free" and Progress.untaught(player) then
+			doing = "new"
+		end
+		player:SetAttribute("MechDoing", doing)
+		player:SetAttribute("MechRobot", person.robot)
+		player:SetAttribute("MechLobby", if lobby then lobby.id else nil)
+		player:SetAttribute("MechSeat", if lobby then table.find(lobby.seats, player) else nil)
+		player:SetAttribute("MechReady", if person.ready then true else nil)
+		player:SetAttribute("MechWon", if lobby then lobby.won[player] else nil)
+		player:SetAttribute("MechAsks", if person.asks then person.asks.UserId else nil)
+		player:SetAttribute("MechAsksUntil", if person.asks then person.asksUntil else nil)
+		player:SetAttribute("MechRoom", sees(player))
+		if not inside[player] then
+			player:SetAttribute("MechLesson", nil)
+		end
+	end
+end
+
+local function randomRobot(except: string?): string?
 	local ids = {}
 	for _, robot in Robots.list do
 		if robot.id ~= except and robotsFolder:FindFirstChild(robot.id) then
 			table.insert(ids, robot.id)
 		end
 	end
-	return ids[math.random(#ids)]
+	return if #ids > 0 then ids[math.random(#ids)] else nil
 end
 
--- The level of the computer: what the player against it has chosen.
-local function level(): Levels.Level
-	for _, side in SIDES do
-		local who = match.corners[side].who
-		if who then
-			return levels[who] or Levels.usual
+local function close(room: Room.Room)
+	if rooms[room.id] == room then
+		rooms[room.id] = nil
+		for player, own in inside do
+			if own == room then
+				inside[player] = nil
+			end
 		end
-	end
-	return Levels.usual
-end
-
--- What everybody sees of the match: who waits, and what the prompts offer.
-local function announce()
-	local mode = match:mode()
-	publish("MechMode", mode)
-	publish("MechLine", #match.line)
-	publish("MechLevel", if mode == "solo" then level().id else nil)
-	publish("MechShut", if match.shut then true else nil)
-	for _, player in Players:GetPlayers() do
-		player:SetAttribute("MechPlace", match:placeOf(player))
-		if not match:sideOf(player) then
-			player:SetAttribute("MechLesson", nil)
-		end
-	end
-	for side, place in places do
-		local free = match.corners[side].who == nil
-		place.cockpit:offer(
-			if mode == "versus" or match.shut or not free then nil elseif mode == "solo" then "Challenge" else "Drive"
-		)
+		room:close()
 	end
 end
 
--- Every player in the arena gets what this round was worth.
-local function reward(winner: number)
-	local mode = match:mode()
-	for side in places do
-		local corner, other = match.corners[side], match.corners[-side]
-		local foe = places[-side].fighter
-		local won = side == winner
-		if corner.who then
-			Progress.fought(corner.who, corner.robot, {
-				level = if mode == "solo" then level().id else nil,
-				won = won,
-				match = won and decided,
-				share = if won then 1 else 1 - foe.health / foe.robot.health,
-			}, other.who)
-		end
-	end
-	if decided then
-		Progress.met(match.corners[-1].who, match.corners[1].who)
-	end
-end
-
-local function knockedOut(side: number)
-	if againAt then
-		return
-	end
-	local winner = places[-side].fighter
-	for _, place in places do
-		-- What still flies or burns changes nothing any more.
-		place.fighter.counts = false
-	end
-	decided = match:won(-side)
-	reward(-side)
-	local best = match.corners[-side]
-	winner.wins = best.wins
-	againAt = Clock.now() + Fight.DOWN + (if decided then MATCH_PAUSE else 0)
-	winner:after(function()
-		winner:rest()
-		winner.cheer = not winner.down
-		winner:publish()
-	end)
-	local name = if best.who then best.who.DisplayName else winner.robot.name
-	local row = if best.streak > 1 then ` - {best.streak} in a row` else ""
-	publish("MechTitle", if decided then `{name} wins the match{row}` else "")
-	publish("MechFight", "over")
-end
-
--- The player's own, or for the computer any that can be bought, so that one sees what there is. On the hardest level it is
--- golden. Two equal robots never look the same against the computer.
-local function paintOf(side: number): string
-	local corner, other = match.corners[side], match.corners[-side]
-	if corner.who then
-		return Progress.paint(corner.who, corner.robot)
-	elseif match:mode() == "off" then
-		return Paints.USUAL
-	elseif match:mode() == "solo" and level().id == "Extreme" then
-		return "Gold"
-	end
-	local taken = if other.who and other.robot == corner.robot then Progress.paint(other.who, other.robot) else nil
-	local free = {}
-	for _, paint in Paints.lists[corner.robot] do
-		if not paint.wins and paint.id ~= taken then
-			table.insert(free, paint.id)
-		end
-	end
-	return free[math.random(#free)]
-end
-
-local function build(side: number, id: string): Fighter.Fighter
-	local template = robotsFolder:WaitForChild(id, 120) :: Model
-	local model = template:Clone()
-	local home = places[side].home
-	model:PivotTo(home * template:GetPivot())
-	model:SetAttribute("Side", side)
-	Mech.paint(model, paintOf(side))
-	local fighter = Fighter.new(model, Robots.byId[id], home, ring)
-	function fighter.onDown()
-		knockedOut(side)
-	end
-	return fighter
-end
-
--- Puts both mechs of the match into their corners, new, with their drivers. `title` stands over the countdown.
-local function stage(title: string)
-	local fighters = { [-1] = build(-1, match.corners[-1].robot), [1] = build(1, match.corners[1].robot) }
-	local mode = match:mode()
-	local on = mode ~= "off"
-	local people = mode == "solo" or mode == "versus"
-	againAt, decided = nil, false
-	ring:reset()
-	-- Whoever has not learned to fight does it now, against the computer in peace.
-	local pupils: { [number]: Lesson.Lesson } = {}
-	training = nil
-	for side in places do
-		local who = match.corners[side].who
-		if who and Progress.untaught(who) then
-			local lesson = lessons[who] or Lesson.new()
-			lessons[who], pupils[side] = lesson, lesson
-			training = if mode == "solo" then lesson else nil
-		end
-	end
-	match.shut = training ~= nil
-	startAt = if people and not training then Clock.now() + COUNT else 0
-	begun = if startAt > 0 then startAt else Clock.now()
-	for side, place in places do
-		local corner = match.corners[side]
-		-- Gets out where the old one stands.
-		if place.cockpit.driver ~= corner.who then
-			place.cockpit:leave()
-		end
-		local old, new = place.fighter, fighters[side]
-		place.fighter = new
-		new.foe = fighters[-side]
-		new.wins = corner.wins
-		new.driven, new.counts = on, on
-		place.brain = Brain.new(new, new.foe, level())
-		place.brain:pause(if people then COUNT else START_PAUSE)
-		place.cockpit:put(new.model, place.home, new.robot)
-		if old then
-			old.model:Destroy()
-		end
-	end
-	for side, place in places do
-		local who = match.corners[side].who
-		if who and place.cockpit.driver ~= who then
-			place.cockpit:enter(who)
-			place.active = startAt
-		end
-		place.heard, place.sent = os.clock(), 0
-		local fighter = place.fighter
-		fighter:revive()
-		local lesson = pupils[side]
-		if lesson then
-			lesson:use(fighter, fighter.foe, training ~= nil)
-		end
-		if who then
-			Funnel.reach(who, "First fight")
-		end
-		fighter.model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
-		CollectionService:AddTag(fighter.model, Mech.TAG)
-		fighter.model.Parent = workspace
-	end
-	publish("MechTitle", title)
-	publish("MechStart", begun)
-	publish("MechFight", if not on then "off" elseif training then "lesson" elseif people then "ready" else "on")
-	announce()
-end
-
--- Both up again where they are.
-local function getUp(pause: number)
-	againAt = nil
-	ring:reset()
-	local on = match:mode() ~= "off"
-	for _, place in places do
-		place.fighter.counts = on
-		place.fighter:revive()
-		place.brain:pause(pause)
-	end
-	publish("MechTitle", "")
-	publish("MechStart", Clock.now())
-	publish("MechFight", if on then "on" else "off")
-end
-
--- Nobody fights any more: drivers out, weapons away.
-local function calm()
-	startAt, idle, training = 0, 0, nil
-	for side, place in places do
-		local fighter = place.fighter
-		if place.cockpit.driver then
-			fighter.goal = fighter.pilot:rest(ring.field)
-			place.cockpit:leave()
-		else
-			fighter.goal = if side == -1 then fighter.pilot:rest(ring.field) else place.home
-		end
-		fighter.lag, fighter.driven, fighter.counts, fighter.least = 0, false, false, 0
-		fighter.move, fighter.wantsGuard, fighter.firing, fighter.next = Vector3.zero, false, false, nil
-		fighter:after(function()
-			fighter:rest()
-			fighter:publish()
-		end)
-		fighter:publish()
-	end
-	if not againAt then
-		getUp(0)
-	end
-	announce()
-end
-
--- The corners have changed: starts what the match says now.
-local function go(title: string)
-	for _, side in SIDES do
-		local who = match.corners[side].who
-		if who and not Cockpit.fit(who) then
-			match:leave(who)
-		end
-	end
-	if match:mode() == "off" then
-		calm()
-	else
-		stage(title)
-	end
-end
-
--- Out of the fight or out of the line, for any reason.
+-- Gets out of the mech, by the button or for any other reason.
 local function drop(player: Player)
-	local name, against = player.DisplayName, match:mode() == "versus"
-	local side = match:sideOf(player)
-	local stays = if side and against then match.corners[-side] else nil
-	local after = ""
-	if side and stays and not decided then
-		local rounds = match.corners[side].wins + stays.wins
-		if rounds > 0 or (startAt == 0 and Clock.now() - begun > GIVES_UP) then
-			after = ` - {stays.who.DisplayName} wins the match`
-			Progress.fought(stays.who, stays.robot, { match = true, share = 0 }, player)
-			Progress.met(stays.who, player)
+	local room = inside[player]
+	if not room then
+		return
+	end
+	local running = not room.decided
+	local empty = room:leave(player)
+	inside[player] = nil
+	local lobby = hall.people[player].lobby
+	hall:finish(player)
+	-- Whoever walks out of a running match is out of the lobby too.
+	if lobby and running then
+		hall:quit(player)
+	end
+	if empty then
+		close(room)
+		if lobby then
+			hall:over(lobby)
 		end
 	end
-	local result = match:leave(player)
-	if result == "line" then
-		announce()
-	elseif result == "over" then
-		calm()
-	elseif result == "fight" then
-		if against then
-			chooseAt[player] = math.max(chooseAt[player] or 0, os.clock() + WALKED_OUT)
+	write()
+end
+
+local function open(first: Room.Entry, second: Room.Entry, level: Levels.Level, over: (Player?) -> (), id: string?)
+	count += 1
+	local name = id or tostring(count)
+	local learner = first.who
+	local lesson: Lesson.Lesson?
+	if learner and not second.who and Progress.untaught(learner) then
+		lesson = lessons[learner] or Lesson.new()
+		lessons[learner] = lesson :: Lesson.Lesson
+	end
+	local room: Room.Room
+	room = Room.new(name, arena, first, second, level, lesson, {
+		seen = function()
+			local list = {}
+			for _, player in Players:GetPlayers() do
+				if sees(player) == name then
+					table.insert(list, player)
+				end
+			end
+			return list
+		end,
+		tell = function(player, state, event, ...)
+			tellRemote:FireClient(player, state, event, ...)
+		end,
+		note = note,
+		gone = drop,
+		learned = function(player)
+			lessons[player] = nil
+			player:SetAttribute("MechLesson", nil)
+			Progress.taught(player)
+		end,
+		over = function(winner)
+			close(room)
+			over(winner)
+			write()
+		end,
+	})
+	rooms[name] = room
+	for _, entry in { first, second } do
+		if entry.who then
+			inside[entry.who], watched[entry.who] = room, nil
 		end
-		go(`{name} left{after}`)
 	end
+	write()
 end
 
--- A player who was alone may have stood around; against another one that counts only from now on.
-local function wake()
-	for _, place in places do
-		place.active = Clock.now() + COUNT
-	end
-end
+hall = Hall.new({
+	name = function(player)
+		return player.DisplayName
+	end,
+	shy = function(player)
+		return if Progress.untaught(player) then `{player.DisplayName} is still in the training.` else nil
+	end,
+	fit = Cockpit.fit,
+	note = note,
+	start = function(lobby)
+		local entries = {}
+		for i, player in lobby.seats do
+			entries[i] = { who = player, robot = hall.people[player].robot }
+			Progress.chose(player, entries[i].robot)
+		end
+		open(entries[1], entries[2], Levels.usual, function(winner)
+			hall:over(lobby, winner)
+		end)
+	end,
+})
 
--- The first one in the line takes the place of the computer.
-local function admit(): boolean
-	local new = match:admit()
-	if new then
-		wake()
-		go(`New challenger: {new.DisplayName}`)
-	else
-		announce()
-	end
-	return new ~= nil
-end
-
--- The computer fights against itself. Every duel is another pair.
+-- Two computers, another pair every time.
 local function show()
-	local first = randomRobot(places[-1].fighter.robot.id)
-	match:watch(first, randomRobot(first))
-	go("")
-end
-
--- The training of this player is over, or they have had enough of it.
-local function graduate(player: Player, skipped: boolean)
-	local lesson = lessons[player]
-	if not lesson then
-		return
-	end
-	lessons[player] = nil
-	lesson:finish()
-	player:SetAttribute("MechLesson", nil)
-	if skipped then
-		Funnel.skipped(player)
-	else
-		Funnel.reach(player, "Training done")
-	end
-	Progress.taught(player)
-	if lesson == training then
-		training = nil
-		-- From where they stand.
-		startAt = Clock.now() + COUNT
-		begun = startAt
-		for _, place in places do
-			place.brain:pause(COUNT)
-		end
-		publish("MechTitle", "Now for real!")
-		publish("MechStart", begun)
-		publish("MechFight", "ready")
+	local first = randomRobot()
+	local second = if first then randomRobot(first) else nil
+	if first and second then
+		open({ robot = first }, { robot = second }, Levels.usual, function() end, SHOW)
 	end
 end
 
--- After a round.
-local function goOn()
-	local mode = match:mode()
-	if mode == "duel" then
-		show()
-	elseif mode ~= "versus" then
-		-- The first fight of a new player ends here, others may come in.
-		if not admit() then
-			getUp(ROUND_PAUSE)
-		end
-	elseif decided then
-		go(if match:turn() then "Next fight" else "Rematch")
-	else
-		local a, b = match.corners[-1].wins, match.corners[1].wins
-		go(if a + b == 2 * Match.WINS - 2 then "Last round" else `Round {a + b + 1}`)
-	end
+local function built(id: unknown): string?
+	return if type(id) == "string" and Robots.byId[id] and robotsFolder:FindFirstChild(id) then id else nil
 end
-
-type Action = (fighter: Fighter.Fighter, player: Player, wish: unknown) -> ()
-local actions: { [string]: Action } = {}
-
-function actions.Cannon(fighter)
-	fighter:setCannon(not fighter.cannon)
-end
-
--- With the weapon that is out.
-function actions.Attack(fighter, _, wish)
-	if fighter.cannon then
-		if fighter:aimAt(wish) then
-			fighter:fire()
-		end
-	else
-		fighter:aimAt(wish)
-		fighter:hit()
-	end
-end
-
-function actions.Power(fighter, _, wish)
-	fighter:aimAt(wish)
-	fighter:special()
-end
-
-function actions.Skip(_, player)
-	graduate(player, true)
-end
-
-function actions.Leave(_, player)
-	drop(player)
-end
-actions.LeaveLine = actions.Leave
-
--- A player wants to fight: with this robot, against this one of the computer, in this corner. Returns what came of it.
-local function ask(player: Player, robot: string, against: string, side: number?): string
-	local before = match:mode()
-	local result = match:ask(player, robot, against, side)
-	if result == "fight" then
-		if before == "solo" then
-			wake()
-			go(`New challenger: {player.DisplayName}`)
-		else
-			go(`Computer: {level().id}`)
-		end
-	elseif result == "line" then
-		announce()
-	end
-	return result
-end
-
--- Seconds until a player may choose again; counts the choice when it is 0.
-local function waits(player: Player): number
-	local left = (chooseAt[player] or 0) - os.clock()
-	if left <= 0 then
-		chooseAt[player] = os.clock() + CHOOSE_AGAIN
-	end
-	return math.max(left, 0)
-end
-
--- Waits until the first two robots are built.
-match = Match.new(Robots.list[1].id, Robots.list[2].id, Cockpit.fit)
-for i, side in SIDES do
-	local cockpit = Cockpit.new(function()
-		return places[side].fighter.pilot:rest(ring.field),
-			function(spot)
-				return Field.open(ring.field, spot, PERSON, ring.field.wall - PERSON)
-			end
-	end, function(player)
-		-- With the robot that stands there.
-		if
-			Cockpit.fit(player)
-			and match.corners[side].who == nil
-			and match:mode() ~= "versus"
-			and waits(player) == 0
-		then
-			ask(player, match.corners[side].robot, match.corners[-side].robot, side)
-		end
-	end, drop)
-	places[side] = { home = arena.homes[i], cockpit = cockpit, heard = 0, sent = 0, active = 0 } :: any
-end
-stage("")
-
-local function isNumber(value: unknown): boolean
-	return type(value) == "number" and math.abs(value) < math.huge
-end
-
-helmRemote.OnServerEvent:Connect(function(player, sent, move, aim, guard)
-	local clock = os.clock()
-	local side = match:sideOf(player)
-	local place = if side then places[side] else nil
-	if not place or place.cockpit.driver ~= player or clock - place.heard < 1 / 90 then
-		return
-	end
-	-- "Not a number" fails the comparison of the length. One that was overtaken on the way is too old.
-	if not isNumber(sent) or typeof(move) ~= "Vector3" or not (move.Magnitude <= 1.01) or sent < place.sent then
-		return
-	end
-	place.heard, place.sent = clock, sent
-	local fighter = place.fighter
-	fighter.lag += (math.clamp(workspace:GetServerTimeNow() - sent, 0, 1) - fighter.lag) * 0.2
-	if Clock.now() < startAt then
-		return
-	end
-	fighter.move = move * FLAT
-	fighter.wantsGuard = guard == true
-	fighter:aimAt(aim)
-	if move.Magnitude > 0.1 or guard == true then
-		place.active = Clock.now()
-	end
-end)
-
-local function placeOf(player: Player): Commands.Place
-	return Commands.placeOf(match:mode(), match:sideOf(player) ~= nil, match:placeOf(player) ~= nil)
-end
-
-remote.OnServerEvent:Connect(function(player, name, wish)
-	local clock = os.clock()
-	-- Some buttons have no action here: what is held comes through the helm.
-	local act = if type(name) == "string" then actions[name] else nil
-	local command = if act then Commands.byName[name] else nil
-	local leaves = name == "Leave" or name == "LeaveLine"
-	-- Getting out right after a punch must work, also during the countdown.
-	if not act or not command or not command.places[placeOf(player)] then
-		return
-	elseif not leaves and (clock - (lastCommand[player] or 0) < COOLDOWN or Clock.now() < startAt) then
-		return
-	end
-	lastCommand[player] = clock
-	if name == "LeaveLine" then
-		drop(player)
-		return
-	end
-	local place = places[match:sideOf(player) or -1]
-	place.active = Clock.now()
-	local fighter = place.fighter
-	fighter:after(function()
-		-- It may have waited for the shot, and somebody else has the mech now, or it is gone.
-		if
-			place.fighter == fighter
-			and command.places[placeOf(player)]
-			and places[match:sideOf(player) or -1] == place
-		then
-			act(fighter, player, wish)
-			if place.fighter == fighter then
-				fighter:publish()
-			end
-		end
-	end)
-end)
 
 function chooseRemote.OnServerInvoke(player: Player, mine: unknown, against: unknown, how: unknown): (boolean, string?)
 	if type(mine) ~= "string" or not Robots.byId[mine] then
 		return false, "Unknown robot"
-	end
-	if against ~= nil and (type(against) ~= "string" or not Robots.byId[against]) then
+	elseif against ~= nil and (type(against) ~= "string" or not Robots.byId[against]) then
 		return false, "Unknown enemy"
-	end
-	if type(how) ~= "string" or not Levels.byId[how] then
+	elseif type(how) ~= "string" or not Levels.byId[how] then
 		return false, "Unknown level"
 	end
-	local foe = (against :: string?) or randomRobot(mine)
-	if not robotsFolder:FindFirstChild(mine) or not foe or not robotsFolder:FindFirstChild(foe) then
+	local foe = built(against or randomRobot(mine))
+	if not built(mine) or not foe then
 		return false, "This robot is still being built"
+	elseif not hall.people[player] or inside[player] or not Cockpit.fit(player) then
+		return false, WALKED
+	elseif hurried(player, "choose", CHOOSE_AGAIN) then
+		return false, "One moment"
 	end
-	if match:sideOf(player) or not Cockpit.fit(player) then
-		return false, "You can't get in right now"
+	local wrong = hall:computer(player, mine)
+	if wrong then
+		return false, wrong
 	end
-	local left = waits(player)
-	if left > 0 then
-		return false, if left > CHOOSE_AGAIN then `You just walked out. Wait {math.ceil(left)} s` else "One moment"
-	end
-	levels[player] = Levels.byId[how]
 	Progress.chose(player, mine, how)
-	return true, ask(player, mine, foe)
+	open({ who = player, robot = mine }, { robot = foe }, Levels.byId[how], function() end)
+	return true
 end
 
-Players.PlayerRemoving:Connect(function(player)
-	drop(player)
-	levels[player], chooseAt[player], lastCommand[player], lessons[player] = nil, nil, nil, nil
+type Wish = (player: Player, robot: string, about: unknown) -> string?
+local wishes: { [string]: Wish } = {}
+
+local function playerOf(id: unknown): Player?
+	return if type(id) == "number" and id == id then Players:GetPlayerByUserId(id) else nil
+end
+
+local NOBODY = "This player is not here any more."
+
+function wishes.challenge(player, robot, about)
+	local other = playerOf(about)
+	if not other then
+		return NOBODY
+	elseif hurried(player, "asks somebody", ASK_AGAIN) then
+		return "One moment"
+	end
+	return hall:challenge(player, other, robot, workspace:GetServerTimeNow())
+end
+
+function wishes.accept(player, robot, about)
+	local other = playerOf(about)
+	return if other then hall:accept(player, other, robot, workspace:GetServerTimeNow()) else NOBODY
+end
+
+function wishes.decline(player, _, about)
+	local other = playerOf(about)
+	if other then
+		hall:decline(player, other, workspace:GetServerTimeNow())
+	end
+	return nil
+end
+
+function wishes.cancel(player)
+	hall:cancel(player)
+	return nil
+end
+
+function wishes.open(player, robot)
+	return hall:open(player, robot)
+end
+
+function wishes.enter(player, robot, about)
+	local other = playerOf(about)
+	return if other then hall:enter(player, other, robot) else NOBODY
+end
+
+function wishes.quit(player)
+	if hall:doing(player) == "lobby" then
+		hall:quit(player)
+	end
+	return nil
+end
+
+function wishes.ready(player, robot, about)
+	return hall:ready(player, robot, about == true)
+end
+
+function wishes.robot(player, robot)
+	hall:choose(player, robot)
+	return nil
+end
+
+-- The fight of another player; without one the two computers again.
+function wishes.watch(player, _, about)
+	local other = playerOf(about)
+	local room = if other then inside[other] else nil
+	watched[player] = if room then room.id else nil
+	return if about ~= nil and not room then "This fight is over." else nil
+end
+
+function hallRemote.OnServerInvoke(player: Player, name: unknown, robot: unknown, about: unknown): (boolean, string?)
+	local wish = if type(name) == "string" then wishes[name] else nil
+	local id = built(robot)
+	if not wish then
+		return false, "Unknown wish"
+	elseif not id then
+		return false, "This robot is still being built"
+	elseif not hall.people[player] or hurried(player, `wish {name}`, WISH_AGAIN) then
+		return false, "One moment"
+	end
+	local wrong = wish(player, id, about)
+	write()
+	return wrong == nil, wrong
+end
+
+helmRemote.OnServerEvent:Connect(function(player, sent, move, aim, guard)
+	local room = inside[player]
+	-- "Not a number" fails the comparisons.
+	if
+		room
+		and type(sent) == "number"
+		and math.abs(sent) < math.huge
+		and typeof(move) == "Vector3"
+		and move.Magnitude <= 1.01
+	then
+		room:helm(player, sent, move * FLAT, aim, guard == true)
+	end
 end)
 
+commandRemote.OnServerEvent:Connect(function(player, name, wish)
+	local room = inside[player]
+	local command = if type(name) == "string" then Commands.byName[name] else nil
+	if not room or not command or not command.places[Commands.placeOf(room.mode, true)] then
+		return
+	elseif name == "Leave" then
+		-- Getting out right after a punch must work, also during the countdown.
+		drop(player)
+	elseif not hurried(player, "command", COOLDOWN) then
+		room:command(player, name, wish)
+	end
+end)
+
+local function join(player: Player)
+	last[player] = {}
+	hall:join(player, Robots.list[1].id)
+	write()
+end
+Players.PlayerAdded:Connect(join)
+for _, player in Players:GetPlayers() do
+	join(player)
+end
+Players.PlayerRemoving:Connect(function(player)
+	drop(player)
+	hall:remove(player)
+	watched[player], lessons[player], last[player] = nil, nil, nil
+	write()
+end)
+
+local sinceWrite = 0
 RunService.Heartbeat:Connect(function(dt)
 	dt = math.min(dt, 0.2)
-	local now = Clock.now()
-	local mode = match:mode()
-	if now < startAt then
-		for _, place in places do
-			place.fighter:rest()
-		end
-	elseif startAt > 0 then
-		startAt = 0
-		publish("MechFight", "on")
-	elseif mode ~= "off" then
-		for side, place in places do
-			local driver = match.corners[side].who
-			if not driver then
-				-- In the training Lesson moves it.
-				if not training then
-					place.brain:update(dt)
-				end
-			elseif os.clock() - place.heard > SILENCE then
-				place.fighter.move, place.fighter.wantsGuard = Vector3.zero, false
-			end
-			if driver and mode == "versus" and now - place.active > AWAY then
-				noteRemote:FireClient(driver, "You were away, so somebody else fights now.")
-				drop(driver)
-				return
-			end
-		end
-	end
-
-	-- What new players learn.
-	if now >= startAt and not againAt then
-		for side in places do
-			local who = match.corners[side].who
-			local lesson = if who then lessons[who] else nil
-			if who and lesson then
-				local before = lesson.step
-				local finished = lesson:update()
-				if lesson.step > before and not lesson.missed then
-					Funnel.reach(who, `Learned {Lessons.list[before].id}`)
-				end
-				if finished then
-					graduate(who, false)
-				else
-					who:SetAttribute("MechLesson", lesson:shown())
-				end
-			end
-		end
-	end
-	if match.shut and #match.line > 0 then
-		waited += dt
-		if waited > PATIENT and not againAt then
-			admit()
-		end
-	else
-		waited = 0
-	end
-	-- Nothing to see without this.
-	if mode == "off" and #Players:GetPlayers() > 0 then
-		idle += dt
-		if idle > SHOW_AFTER and not againAt then
-			show()
-		end
-	end
-
-	-- Not always the same one first: of two blows in the same moment the first one counts.
-	local order = if math.random() < 0.5 then { -1, 1 } else { 1, -1 }
-	local a, b = places[-1].fighter, places[1].fighter
-	local apart = Fight.apart(a.robot, b.robot)
-	for _, side in order do
-		local fighter = places[side].fighter
-		fighter:update(dt)
-		fighter.pilot:apart(places[-side].fighter.pilot.position, apart)
-	end
-	if againAt and now >= againAt then
-		goOn()
-	end
-
-	local bodies = {}
-	local driving: { [Player]: boolean } = {}
-	for _, place in places do
-		local pilot = place.fighter.pilot
-		place.cockpit:move(pilot:root())
-		table.insert(bodies, pilot.position)
-		if place.cockpit.driver then
-			driving[place.cockpit.driver] = true
-		end
-	end
+	-- Where people stand on foot, by the fight they see.
+	local crowds: { [string]: { Vector3 } } = {}
 	for _, player in Players:GetPlayers() do
-		local root = not driving[player] and player.Character and player.Character.PrimaryPart
+		local id = sees(player)
+		local crowd = crowds[id] or {}
+		crowds[id] = crowd
+		local root = not inside[player] and player.Character and player.Character.PrimaryPart
 		if root then
-			table.insert(bodies, root.Position)
+			table.insert(crowd, root.Position)
 		end
 	end
-	ring:update(bodies)
+	if not rooms[SHOW] then
+		show()
+	end
+	for id, room in table.clone(rooms) do
+		-- Nobody looks: the two computers wait.
+		if id ~= SHOW or crowds[id] then
+			room:update(dt, crowds[id] or {})
+		end
+	end
+
+	hall:expire(workspace:GetServerTimeNow())
+	sinceWrite += dt
+	if sinceWrite > WRITES then
+		sinceWrite = 0
+		write()
+	end
 end)

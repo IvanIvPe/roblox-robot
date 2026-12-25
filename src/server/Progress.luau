@@ -156,10 +156,10 @@ function Progress.taught(player: Player)
 end
 
 -- For the next time the screen opens.
-function Progress.chose(player: Player, robot: string, level: string)
+function Progress.chose(player: Player, robot: string, level: string?)
 	local save = saveOf(player)
 	if save then
-		save.Robot, save.Level = robot, level
+		save.Robot, save.Level = robot, level or save.Level
 	end
 end
 

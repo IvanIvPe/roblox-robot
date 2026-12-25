@@ -206,7 +206,7 @@ end
 
 local function stop()
 	Helm.model = nil
-	-- At the mech: its prompt only shows while it is on the screen.
+	-- Back at the mech.
 	look(Helm.root * CFrame.Angles(0, math.pi, 0), OUT_LOOK)
 	RunService:UnbindFromRenderStep("MechSteer")
 	RunService:UnbindFromRenderStep("MechAim")

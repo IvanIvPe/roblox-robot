@@ -71,11 +71,11 @@ here (not only in the local memory) and commit.
   10. getting ready for real players: a training in the first fight, no test buttons any more, a check of the real saving (level: high).
   11. first person view from inside the robot's cockpit, switched with V (level: high). The arms of the mech must look as if they are outside the
   glass, never coming out of the cabin (owner, 2026-12-25).
-  All eleven are done (2026-12-25). The real data stores were tried too: the owner has switched on Studio API access.
+  12. choosing whom to fight: the computer, a challenge or a lobby; every pair has its own fight, there is no line any more (level: high).
+  All twelve are done (2026-12-25). The real data stores were tried too: the owner has switched on Studio API access.
 - A match between players is won with 3 rounds (owner, 2026-12-25).
-- Next, asked for by the owner on 2026-12-25, in this order: 12. players choose whom they fight, and can choose to fight only the computer, with no
-  other player coming in. 13. game modes. 14. new maps, with a choice of the map and "random": last, the owner said so. Not started.
-- Rules for phase 12 (owner, 2026-12-25): the player chooses between the computer and a real player. Who fights the computer stays with the computer:
+- Next, asked for by the owner on 2026-12-25, in this order: 13. game modes. 14. new maps, with a choice of the map and "random": last, the owner said so. Not started.
+- Whom to fight (owner, 2026-12-25): the player chooses between the computer and a real player. Who fights the computer stays with the computer:
   nobody ever comes into that fight. Against a real player there are two ways: challenge somebody on this server to a duel, or go into a lobby
   on this server together; the fight begins when they click FIGHT.
 - Asked for by the owner on 2026-12-25, during phase 10: better sounds without the needless ones, better effects (sparks and all others), then pictures, a

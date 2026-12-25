@@ -104,7 +104,7 @@ local function wantsColor(): boolean
 		return false
 	end
 	local mode = ReplicatedStorage:GetAttribute("MechMode") :: string?
-	local place = Commands.placeOf(mode, Helm.model ~= nil, player:GetAttribute("MechPlace") ~= nil)
+	local place = Commands.placeOf(mode, Helm.model ~= nil)
 	-- In the cockpit it would lie on the desk; the button says it too.
 	return Commands.byName.Choose.places[place] == true and not Helm.watching and not Helm.cockpit
 end

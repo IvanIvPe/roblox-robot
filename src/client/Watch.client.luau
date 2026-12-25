@@ -1,6 +1,6 @@
 --!strict
 -- The camera of the arena for players who don't fight: it stands beside the two mechs, goes with them, and looks over the
--- covers. It starts by itself for whoever waits in the line; the button "Watch" starts and stops it (`Helm.watch`).
+-- covers. The button "Watch" starts and stops it (`Helm.watch`), and so does the list of players for a fight of theirs.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,7 +12,12 @@ local Mech = Shared:WaitForChild("Mech")
 local Helm = require(Mech:WaitForChild("Helm"))
 local Puppet = require(Mech:WaitForChild("Puppet"))
 
+local People = require(script.Parent:WaitForChild("People"))
+
 local player = Players.LocalPlayer
+
+-- The fight of the two computers, see server/Demo.
+local SHOW = "show"
 
 local FLAT = Vector3.new(1, 0, 1)
 local VIEW = 55
@@ -128,20 +133,21 @@ end
 Helm.watch.Event:Connect(function()
 	if Helm.watching then
 		stop()
+		if player:GetAttribute("MechRoom") ~= SHOW then
+			-- Nobody is watched any more.
+			People.wish("watch")
+		end
 	else
 		start()
 	end
 end)
-local waits = false
-player:GetAttributeChangedSignal("MechPlace"):Connect(function()
-	local now = player:GetAttribute("MechPlace") ~= nil
-	if now and not waits then
-		-- The choice screen, or the mech this player has lost with, is gone in a moment.
-		local began = os.clock()
-		while (Helm.choosing or Helm.model) and os.clock() - began < 3 do
-			task.wait()
-		end
-		start()
+-- The fight that was watched is over: on to the others.
+local seen = player:GetAttribute("MechRoom")
+player:GetAttributeChangedSignal("MechRoom"):Connect(function()
+	local old = seen
+	seen = player:GetAttribute("MechRoom")
+	if Helm.watching and old ~= SHOW and seen == SHOW then
+		stop()
+		Helm.choose:Fire()
 	end
-	waits = now
 end)

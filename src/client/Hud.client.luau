@@ -1,6 +1,6 @@
 --!strict
 -- The health, the shield and the power of both mechs at the top of the screen while they fight, the countdown and the words
--- of the round in the middle, and the place in the line. Whoever drives has the own mech on the left.
+-- of the round in the middle. Whoever drives has the own mech on the left.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -86,7 +86,7 @@ title.AnchorPoint = Vector2.new(0.5, 1)
 title.Position = UDim2.new(0.5, 0, 0.3, -50)
 title.Size = UDim2.new(0.9, 0, 0, 30)
 title.Text = ""
--- Under the bars: the place in the line, or a note of the server for some seconds.
+-- Under the bars: a note of the server for some seconds.
 local line = text(gui, 20, Enum.TextXAlignment.Center)
 line.AnchorPoint = Vector2.new(0.5, 0)
 line.Position = UDim2.new(0.5, 0, 0, 100)
@@ -343,8 +343,6 @@ local function countDown(now: number)
 	end
 end
 
-local ORDER = { "1st", "2nd", "3rd" }
-
 local function update(dt: number)
 	local state = ReplicatedStorage:GetAttribute("MechFight")
 	gui.Enabled = state ~= nil and state ~= "off" and not Helm.choosing
@@ -358,18 +356,10 @@ local function update(dt: number)
 	-- Not in front of the crosshair, when the next fight starts early because somebody has left.
 	local gains = os.clock() < gainUntil and ReplicatedStorage:GetAttribute("MechFight") ~= "on"
 	gained.Visible, reasons.Visible, goal.Visible = gains, gains, gains
-	local waits = player:GetAttribute("MechPlace") :: number?
 	local noted = os.clock() < noteUntil
 	-- Both are written in the same place.
 	title.Visible = not noted
-	line.Text = if noted
-		then note
-		elseif title.Text ~= "" then ""
-		elseif waits and ReplicatedStorage:GetAttribute("MechShut") then (if waits == 1
-			then "This is somebody's first fight. You are next."
-			else `This is somebody's first fight. You are {ORDER[waits] or `{waits}th`} in the line.`)
-		elseif waits then `You are {ORDER[waits] or `{waits}th`} in the line. The winner of this match stays.`
-		else ""
+	line.Text = if noted then note else ""
 	local camera = workspace.CurrentCamera
 	scale.Scale = math.min(camera.ViewportSize.X * 0.5 / (2 * WIDTH + MIDDLE), 1)
 	for _, place in { left, right } do

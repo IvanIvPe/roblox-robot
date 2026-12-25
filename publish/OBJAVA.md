@@ -21,7 +21,9 @@ Your arm opens plate by plate and turns into a cannon. Shoot from far away, or r
 ⚡ Volt Reaper – shoots forward like lightning and cuts
 🛡️ Iron Colossus – a walking fortress with a quake hammer
 
-⚔️ Fight other players, or the computer: Easy, Normal, Hard and Extreme
+⚔️ Challenge any player on the server, or meet a friend in a lobby
+🧠 Or fight only the computer: Easy, Normal, Hard and Extreme. Nobody interrupts you
+👀 Watch the fights of others
 🧱 Hide behind covers, until they break
 🎨 Win fights, get points, unlock new colors
 🏆 Climb the leaderboard
@@ -35,7 +37,7 @@ Right click – shield
 C – open and close the cannon
 R – power
 V – cockpit view
-G – choose another robot
+G – choose a robot and who to fight
 ```
 
 ## Slike i snimak
@@ -53,7 +55,7 @@ Sve je snimljeno u samoj igri, samo bez dugmadi na ekranu.
 1. [x] U Studiju: Experience Settings > Security > **Enable Studio Access to API Services** (uključeno 25.12.2026).
 2. [x] Provera pravog čuvanja: prošla, i tabela najboljih se upisuje (25.12.2026).
 3. [ ] Obriši ostatke Snow Dig igre iz ovog mesta: `ServerScriptService.Server`, `ServerStorage.UnitTest`, `StarterPlayerScripts.Client`. Samo smetaju i prave upozorenja.
-4. [ ] Najviše igrača: sada je **60**, a arena je jedna i bore se dvoje. Predlog je **8**, da niko ne čeka dugo u redu.
+4. [ ] Najviše igrača: sada je **60**. Predlog je **8**: svaki par ima svoju borbu, a svaka borba troši internet svim igračima na serveru (oko 5 KB/s), pa bi 60 igrača bilo previše.
 5. [ ] Ctrl+S u Studiju, pa File > Publish to Roblox.
 6. [ ] Creator Hub: naziv, opis, ikonica, slike, snimak.
 7. [ ] Upitnik o sadržaju (ispod).

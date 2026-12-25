@@ -45,6 +45,8 @@ type Cover = {
 	heat: number,
 	painted: number,
 	voices: { [string]: Sounds.Voice },
+	-- The next change is another fight, not something that happens.
+	quiet: boolean,
 }
 
 local FLAT = Vector3.new(1, 0, 1)
@@ -170,6 +172,16 @@ local function explode(cover: Cover)
 	Shake.hit(center, 0.8, 190)
 end
 
+-- As it is in another fight, at once.
+local function snap(cover: Cover, health: number, standing: boolean)
+	local left = if standing then math.ceil(health * #cover.plates - 0.001) else 0
+	for i, plate in cover.plates do
+		plate.state, plate.age = if i <= left then "rising" else "going", RISE
+	end
+	cover.core.state, cover.core.age = if standing then "rising" else "going", RISE
+	cover.flash = 0
+end
+
 -- After every change on the server, once for all attributes of that moment.
 local function apply(cover: Cover)
 	local model = cover.model
@@ -177,6 +189,11 @@ local function apply(cover: Cover)
 	local core = cover.core
 	local wasUp = core.state ~= "gone" and core.state ~= "going"
 	cover.heat = 1 - health
+	if cover.quiet then
+		cover.quiet = false
+		snap(cover, health, standing)
+		return
+	end
 	if wasUp and not standing then
 		explode(cover)
 		for _, side in { -1, 1 } do
@@ -314,6 +331,7 @@ local function add(model: Model)
 		heat = 0,
 		painted = -1,
 		voices = voices,
+		quiet = false,
 	}
 	table.insert(all, cover)
 
@@ -327,6 +345,10 @@ local function add(model: Model)
 			end)
 		end
 	end
+	model:GetAttributeChangedSignal("Quiet"):Connect(function()
+		cover.quiet = true
+		changed()
+	end)
 	model:GetAttributeChangedSignal("Health"):Connect(changed)
 	model:GetAttributeChangedSignal("Standing"):Connect(changed)
 	if model:GetAttribute("Health") ~= 1 or not model:GetAttribute("Standing") then

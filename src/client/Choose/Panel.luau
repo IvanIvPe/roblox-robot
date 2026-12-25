@@ -1,6 +1,8 @@
 --!strict
--- What lies over the hangar: four cards at the bottom left, one plate on the right with the chosen robot, the robot and the
--- level of the computer (or who fights now) and the big button, and an X; above the cards the paints of the robot (Colors). It only draws and says what was pressed; init.client decides what happens.
+-- What lies over the hangar: four cards at the bottom left, one plate on the right with the big button and an X, above the
+-- cards the paints of the robot (Colors), and at the top whom to fight: the computer or a real player. For the computer the
+-- plate shows the robot, the enemy and the level, for a player the list or the lobby (Rivals). It only draws and says what
+-- was pressed; init.client decides what happens.
 -- Everything is measured for a small phone in landscape; one number makes it larger on a big screen.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,6 +14,8 @@ local Robots = require(Mech:WaitForChild("Robots"))
 
 local Colors = require(script.Parent:WaitForChild("Colors"))
 local Draw = require(script.Parent:WaitForChild("Draw"))
+local People = require(script.Parent.Parent:WaitForChild("People"))
+local Rivals = require(script.Parent:WaitForChild("Rivals"))
 
 local Panel = {}
 Panel.__index = Panel
@@ -37,6 +41,7 @@ local RISE = 6
 -- The cards with that, and with the line of help above them.
 local HELP = 22
 local SHELF = CARD_HEIGHT + RISE + HELP
+local TAB_WIDTH, TAB_HEIGHT = 138, 38
 local QUICK = TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
 type Card = { button: TextButton, line: UIStroke, label: TextLabel, shade: Frame, x: number, word: string }
@@ -47,10 +52,17 @@ export type Events = {
 	-- The next enemy, and the next level of the computer.
 	enemy: () -> (),
 	level: () -> (),
+	-- Whom to fight, a press on another player, and out of the lobby.
+	tab: (players: boolean) -> (),
+	rival: (row: People.Row) -> (),
+	leave: () -> (),
 	fight: () -> (),
 	close: () -> (),
 }
-export type State = "ready" | "building" | "starting"
+-- "waiting": pressed, and the other one in the lobby has not.
+export type State = "ready" | "building" | "starting" | "waiting"
+-- What the plate is about.
+export type View = "computer" | "players" | "lobby"
 type Data = {
 	gui: ScreenGui,
 	-- Under everything else: dragging it turns the robot.
@@ -67,15 +79,18 @@ type Data = {
 	moves: { TextLabel },
 	power: TextLabel,
 	stripe: Frame,
-	-- What the computer gets, or in its place who fights now.
 	enemy: TextLabel,
 	level: TextLabel,
+	-- Everything on the plate that is about the robot and the computer.
+	details: Frame,
 	computer: { TextButton },
+	rivals: Rivals.Rivals,
+	tabs: Frame,
+	tabButtons: { [View]: { button: TextButton, line: UIStroke, label: TextLabel } },
+	view: View,
 	-- For the first visit: only the robots and the big button, and what to do in big words.
 	simple: boolean,
 	heading: TextLabel,
-	now: TextLabel,
-	fighters: TextLabel,
 	-- What the big button says.
 	call: string,
 	fight: TextButton,
@@ -160,14 +175,16 @@ function Panel.new(events: Events): Panel
 	border(plate, INK, 3)
 
 	local inner = PLATE - 2 * PAD
-	local stripe = frame(plate, 0, 14, 4, 26, SNOW)
+	local details = frame(plate, 0, 0, PLATE, tall)
+	details.Name = "Details"
+	local stripe = frame(details, 0, 14, 4, 26, SNOW)
 	stripe.Name = "Stripe"
-	local name = text(plate, 20, BLACK, SNOW)
+	local name = text(details, 20, BLACK, SNOW)
 	name.Name = "RobotName"
 	put(name, PAD, 6, inner - TOUCH + PAD - 2, 40)
 	local pop = Instance.new("UIScale")
 	pop.Parent = name
-	local about = text(plate, 14, MEDIUM, MIST)
+	local about = text(details, 14, MEDIUM, MIST)
 	about.Name = "About"
 	about.TextWrapped = true
 	about.TextYAlignment = Enum.TextYAlignment.Top
@@ -178,13 +195,13 @@ function Panel.new(events: Events): Panel
 	local column = (inner - 2 * 12) / 3
 	for i, word in { "Strength", "Speed", "Armor" } do
 		local x = PAD + (i - 1) * (column + 12)
-		local label = text(plate, 14, BOLD, SNOW)
+		local label = text(details, 14, BOLD, SNOW)
 		label.Text = word
 		put(label, x, 82, column, 16)
 		local cells = {}
 		local wide = (column - 4 * 2) / 5
 		for k = 1, 5 do
-			local cell = frame(plate, x + (k - 1) * (wide + 2), 101, wide, 9, NAVY)
+			local cell = frame(details, x + (k - 1) * (wide + 2), 101, wide, 9, NAVY)
 			shine(cell)
 			cells[k] = cell
 		end
@@ -194,15 +211,15 @@ function Panel.new(events: Events): Panel
 	local labels: { TextLabel }, moves: { TextLabel } = {}, {}
 	for i, word in { "PUNCH", "SHOT", "POWER" } do
 		local y = 117 + (i - 1) * 17
-		local label = text(plate, 14, BLACK, SNOW)
+		local label = text(details, 14, BLACK, SNOW)
 		label.Text = word
 		put(label, PAD, y, 66, 16)
 		labels[i] = label
-		local move = text(plate, 14, BOLD, SNOW)
+		local move = text(details, 14, BOLD, SNOW)
 		put(move, PAD + 70, y, inner - 70, 16)
 		moves[i] = move
 	end
-	local power = text(plate, 14, MEDIUM, MIST)
+	local power = text(details, 14, MEDIUM, MIST)
 	power.Name = "PowerText"
 	power.TextWrapped = true
 	power.TextYAlignment = Enum.TextYAlignment.Top
@@ -212,7 +229,7 @@ function Panel.new(events: Events): Panel
 	local row = tall - PAD - 2 * TOUCH - 3
 	local half = (inner - GAP) / 2
 	local function pick(i: number, id: string, word: string, pressed: () -> ()): (TextButton, TextLabel)
-		local new = button(plate, PAD + (i - 1) * (half + GAP), row, half, TOUCH, NAVY)
+		local new = button(details, PAD + (i - 1) * (half + GAP), row, half, TOUCH, NAVY)
 		new.Name = id
 		border(new, EMPTY, 2)
 		local top = text(new, 14, BOLD, MIST)
@@ -228,17 +245,28 @@ function Panel.new(events: Events): Panel
 	end
 	local enemyButton, enemy = pick(1, "Enemy", "ENEMY", events.enemy)
 	local levelButton, level = pick(2, "Level", "LEVEL", events.level)
-	-- In the same place while players fight.
-	local now = text(plate, 14, BOLD, MIST)
-	now.Name = "Now"
-	put(now, PAD, row + 4, inner, 16)
-	local fighters = text(plate, 15, BLACK, SNOW)
-	fighters.Name = "Fighters"
-	put(fighters, PAD, row + 21, inner, 18)
-	for _, label in { now, fighters } do
+	local rivals = Rivals.new(plate, PAD, inner, row + TOUCH, events.rival, events.leave)
+
+	-- Whom to fight, at the top in the middle of the free part of the screen.
+	local tabs = frame(gui, 0, 0, 2 * TAB_WIDTH + GAP, TAB_HEIGHT)
+	tabs.Name = "Tabs"
+	tabs.AnchorPoint = Vector2.new(0.5, 0)
+	local tabScale = Instance.new("UIScale")
+	tabScale.Parent = tabs
+	table.insert(scales, tabScale)
+	local tabButtons = {}
+	for i, view in { "computer", "players" } :: { View } do
+		local new = button(tabs, (i - 1) * (TAB_WIDTH + GAP), 0, TAB_WIDTH, TAB_HEIGHT, INK)
+		new.Name = if i == 1 then "VsComputer" else "VsPlayers"
+		new.BackgroundTransparency = 0.12
+		local label = text(new, 15, BLACK, SNOW)
 		label.TextXAlignment = Enum.TextXAlignment.Center
-		label.TextTruncate = Enum.TextTruncate.AtEnd
-		label.Visible = false
+		label.Size = UDim2.fromScale(1, 1)
+		label.Text = if i == 1 then "VS COMPUTER" else "VS PLAYER"
+		tabButtons[view] = { button = new, line = border(new, EMPTY, 2), label = label }
+		new.Activated:Connect(function()
+			events.tab(i == 2)
+		end)
 	end
 
 	local fight = button(plate, PAD, tall - PAD - TOUCH + 3, inner, TOUCH, SNOW)
@@ -341,11 +369,14 @@ function Panel.new(events: Events): Panel
 			stripe = stripe,
 			enemy = enemy,
 			level = level,
+			details = details,
 			computer = { enemyButton, levelButton },
+			rivals = rivals,
+			tabs = tabs,
+			tabButtons = tabButtons,
+			view = "computer" :: View,
 			simple = false,
 			heading = heading,
-			now = now,
-			fighters = fighters,
 			call = "FIGHT!",
 			fight = fight,
 			fightText = fightText,
@@ -381,6 +412,8 @@ function Panel.arrange(self: Panel)
 	local width = size.X - PLATE * scale - 2 * EDGE
 	local height = size.Y - (CARD_HEIGHT + RISE) * scale - EDGE
 	self.area.Size = UDim2.fromOffset(width, height)
+	local left = if self.simple then 0 else EDGE + Colors.WIDTH * scale
+	self.tabs.Position = UDim2.fromOffset((left + width) / 2, EDGE)
 	for label, y in { [self.building] = 0.5, [self.message] = 0.8, [self.heading] = 0.1 } :: { [TextLabel]: number } do
 		-- Between the paints and the plate.
 		local from = if self.simple then 0 else EDGE + Colors.WIDTH * scale
@@ -446,8 +479,9 @@ function Panel.simplify(self: Panel, simple: boolean)
 	self.heading.Visible = simple
 	self.colors.group.Visible = not simple
 	for _, each in self.computer do
-		each.Visible = not simple and not self.fighters.Visible
+		each.Visible = not simple
 	end
+	self.tabs.Visible = not simple
 	self:arrange()
 end
 
@@ -459,15 +493,17 @@ function Panel.against(self: Panel, robot: Robots.Robot?, level: Levels.Level)
 	self.level.TextColor3 = level.color
 end
 
--- What the big button does (`call`), and who fights now; without `fighters` the player chooses what the computer gets.
-function Panel.situation(self: Panel, call: string, now: string?, fighters: string?)
-	self.call = call
-	for _, each in self.computer do
-		each.Visible = fighters == nil and not self.simple
+-- What the plate is about, and what the big button says (`call`).
+function Panel.turnTo(self: Panel, view: View, call: string)
+	self.view, self.call = view, call
+	self.details.Visible, self.rivals.frame.Visible = view == "computer", view ~= "computer"
+	for each, tab in self.tabButtons do
+		local on = each == view or each == "players" and view == "lobby"
+		tab.button.BackgroundColor3 = if on then INK:Lerp(self.chosen.bar, 0.45) else INK
+		tab.line.Color = if on then self.chosen.bar else EMPTY
+		tab.line.Thickness = if on then 3 else 2
+		tab.label.TextColor3 = if on then SNOW else MIST
 	end
-	self.now.Visible, self.fighters.Visible = fighters ~= nil, fighters ~= nil
-	self.now.Text, self.fighters.Text = now or "", fighters or ""
-	self:turn(self.state)
 end
 
 -- What the big button can do now.
@@ -476,9 +512,12 @@ function Panel.turn(self: Panel, state: State)
 	local on = state == "ready"
 	self.fight.BackgroundColor3 = if on then self.chosen.bar else NAVY
 	self.fight.AutoButtonColor = on
-	self.fightText.Text = if state == "starting" then "STARTING..." elseif on then self.call else "BUILDING..."
+	self.fightText.Text = if state == "starting"
+		then "STARTING..."
+		elseif state == "building" then "BUILDING..."
+		else self.call
 	-- A long one would run into the key.
-	self.fightText.TextSize = if on and #self.call < 8 then 25 else 18
+	self.fightText.TextSize = if #self.fightText.Text < 8 then 25 elseif #self.fightText.Text < 11 then 18 else 15
 	self.key.Visible = on
 	self.building.Visible = state == "building"
 	self.building.Text = `Building {self.chosen.name}...`
@@ -490,13 +529,13 @@ function Panel.hints(self: Panel, key: string, help: string)
 	self.hint.Text = help
 end
 
--- A message for two seconds.
+-- A message for some seconds.
 function Panel.say(self: Panel, message: string)
 	self.said += 1
 	local mine = self.said
 	self.message.Text = message
 	self.message.Visible = true
-	task.delay(2, function()
+	task.delay(3, function()
 		if self.said == mine then
 			self.message.Visible = false
 		end
