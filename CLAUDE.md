@@ -49,6 +49,7 @@ here (not only in the local memory) and commit.
   picked by Claude, the owner can change them: "Frost Breaker" (blue and orange, drill), "Magma Breaker" (crimson and black, lava claw),
   "Volt Reaper" (white and violet, thin and fast, blades), "Iron Colossus" (army green and brass, huge, hammer).
 - The player can choose how hard the computer is (owner, 2026-12-25): Easy, Normal, Hard, Extreme.
+- Neon must not be too strong (owner, 2026-12-25). `src/shared/Mech/Glow.luau` is the one place that sets it, `shared/Arena/Light.luau` the bloom.
 - While the power (R) loads, the letters on its button shake and the seconds count down (owner, 2026-12-25).
 - Progress (phase 9, the owner agreed to the idea on 2026-12-25): wins and points are saved, points unlock colours, a board shows the best players.
   Points never make a robot stronger. The gold paint can only be won, not bought.
@@ -69,6 +70,7 @@ here (not only in the local memory) and commit.
   9. progress: saved points and wins, paints to unlock, a leaderboard (level: high).
   10. getting ready for real players: a training in the first fight, no test buttons any more, a check of the real saving (level: high).
   All ten are done (2026-12-25), except that the real data store was not tried: the owner has to switch on Studio API access.
+- Next, asked for by the owner on 2026-12-25: 11. first person view from inside the robot's cockpit. Not started.
 - Asked for by the owner on 2026-12-25, during phase 10: better sounds without the needless ones, better effects (sparks and all others), then pictures, a
   video, a description and everything else that publishing needs. Publishing and uploading themselves need the owner's yes.
 

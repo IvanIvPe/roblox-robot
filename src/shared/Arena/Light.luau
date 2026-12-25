@@ -30,7 +30,7 @@ local EVENING: { [string]: { [string]: any } } = {
 		Glare = 0,
 		Haze = 1.2,
 	},
-	BloomEffect = { Intensity = 0.6, Size = 24, Threshold = 2 },
+	BloomEffect = { Intensity = 0.32, Size = 18, Threshold = 2 },
 	SunRaysEffect = { Enabled = false },
 }
 

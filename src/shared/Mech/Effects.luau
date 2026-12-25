@@ -4,6 +4,7 @@
 
 local Burst = require(script.Parent.Burst)
 local Fight = require(script.Parent.Fight)
+local Glow = require(script.Parent.Glow)
 local Palette = require(script.Parent.Palette)
 local Robots = require(script.Parent.Robots)
 local Shake = require(script.Parent.Shake)
@@ -178,8 +179,9 @@ function Effects.new(model: Model): Effects
 	local core = snow.Core.glow:Clone() :: BasePart
 	local bolt = snow.Bolt.glow:Clone() :: BasePart
 	local marker = snow.Ring.glow:Clone() :: BasePart
-	marker.Color = robot.glow
-	core.Color, bolt.Color = robot.glow:Lerp(WHITE, 0.55), robot.glow:Lerp(WHITE, 0.55)
+	marker.Color = Glow.robot(robot.glow)
+	local energyColor = Glow.robot(robot.glow:Lerp(WHITE, 0.4), 1)
+	core.Color, bolt.Color = energyColor, energyColor
 	for _, part in { core, bolt, marker } do
 		part.CastShadow = false
 		part.CFrame = PARKED
@@ -436,9 +438,9 @@ function Effects.new(model: Model): Effects
 		end)
 	end
 	local stars = {
-		hit = star(hitPlace, 26, robot.glow),
-		spark = star(sparkPlace, 17, METAL),
-		muzzle = star(focus, 20, robot.glow),
+		hit = star(hitPlace, 20, robot.glow),
+		spark = star(sparkPlace, 14, METAL),
+		muzzle = star(focus, 16, robot.glow),
 	}
 	local joints = {}
 	for _, name in { "ShoulderR", "ShoulderL", "Chest", "ShinR", "ShinL", "Backpack" } do
@@ -948,7 +950,8 @@ local function updatePower(self: Effects, dt: number, now: number, root: CFrame)
 		local chest = self.chest
 		local reactor = chest.CFrame * (self.robot.reactor * size - self.chestMiddle)
 		self.aura.CFrame = CFrame.lookAlong(reactor, chest.CFrame.LookVector * Vector3.new(1, 0.35, 1))
-		self.auraLight.Brightness = self.gathered * (if self.breathing then 3 + math.noise(now * 9 % 1000) else 1.5)
+		self.auraLight.Brightness = self.gathered
+			* (if self.breathing then 1.2 + 0.4 * math.noise(now * 9 % 1000) else 0.7)
 	elseif self.aura.Position.Y < 10000 then
 		self.auraLight.Brightness = 0
 		self.aura.CFrame = PARKED
@@ -1075,13 +1078,13 @@ function Effects.update(
 		if value ~= self.lit[i] or dimmed then
 			self.lit[i] = value
 			for _, part in group do
-				part.Color = DARK:Lerp(color:Lerp(WHITE, value * 0.75), shown)
+				part.Color = DARK:Lerp(Glow.robot(color:Lerp(WHITE, value * 0.4), value), shown)
 			end
 		end
 	end
-	self.light.Brightness = charge * 1.2 + self.flash * 4
-	self.hitLight.Brightness = self.hitFlash * 1.8
-	self.sparkLight.Brightness = self.sparkFlash * 1.8
+	self.light.Brightness = charge * 0.6 + self.flash * 1.6
+	self.hitLight.Brightness = self.hitFlash * 0.8
+	self.sparkLight.Brightness = self.sparkFlash * 0.8
 
 	local flight = self.flight
 	if charge > 0 then

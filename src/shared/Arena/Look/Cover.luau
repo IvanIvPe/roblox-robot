@@ -4,6 +4,7 @@
 
 local Kit = require(script.Parent.Kit)
 local Mech = script.Parent.Parent.Parent.Mech
+local Glow = require(Mech.Glow)
 local Meshes = require(Mech.Meshes)
 local Shape = require(Mech.Shape)
 local Plan = require(script.Parent.Parent.Plan)
@@ -199,7 +200,7 @@ function Cover.build(): (Model, number)
 			local ok, problem = pcall(function()
 				local shape = Shape.new()
 				draw(shape)
-				for _, entry in (Meshes.build(shape, LIGHT)) do
+				for _, entry in (Meshes.build(shape, Glow.arena(LIGHT))) do
 					for name, turn in names do
 						local part = entry.part:Clone()
 						part.Name = `{name}_{entry.kind}`

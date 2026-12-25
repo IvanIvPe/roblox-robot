@@ -6,7 +6,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Helm = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech"):WaitForChild("Helm"))
+local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
+local Glow = require(Mech:WaitForChild("Glow"))
+local Helm = require(Mech:WaitForChild("Helm"))
 local Story = require(script.Parent:WaitForChild("Story"))
 
 local Crowd = {}
@@ -43,7 +45,9 @@ local function paint(side: number)
 	if entry then
 		for _, fan in fans do
 			if fan.side == side then
-				fan.part.Color = entry.robot.bar:Lerp(WHITE, 0.12)
+				local color = entry.robot.bar:Lerp(WHITE, 0.12)
+				-- The people are painted, their light sticks glow.
+				fan.part.Color = if fan.part.Material == Enum.Material.Neon then Glow.arena(color) else color
 			end
 		end
 		for _, lamp in lamps do
@@ -108,7 +112,8 @@ local function shine()
 			lamp.shown = shown
 			local glow = entry.robot.glow
 			local share = shown / LEVELS
-			lamp.part.Color = if share <= 1 then DARK:Lerp(glow, share) else glow:Lerp(WHITE, (share - 1) * 0.8)
+			lamp.part.Color =
+				Glow.arena(if share <= 1 then DARK:Lerp(glow, share) else glow:Lerp(WHITE, (share - 1) * 0.6))
 		end
 	end
 end

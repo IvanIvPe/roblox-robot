@@ -12,6 +12,7 @@ local Plan = require(Shared:WaitForChild("Arena"):WaitForChild("Plan"))
 local Mech = Shared:WaitForChild("Mech")
 local Burst = require(Mech:WaitForChild("Burst"))
 local Field = require(Mech:WaitForChild("Field"))
+local Glow = require(Mech:WaitForChild("Glow"))
 local Shake = require(Mech:WaitForChild("Shake"))
 local Sounds = require(Mech:WaitForChild("Sounds"))
 local Story = require(script.Parent:WaitForChild("Story"))
@@ -243,7 +244,7 @@ local function update(dt: number)
 			cover.painted = tone
 			local color = LIGHT:Lerp(HOT, math.clamp(cover.heat * 1.15, 0, 1)):Lerp(WHITE, 0.8 * cover.flash)
 			for _, part in cover.glows do
-				part.Color = color
+				part.Color = Glow.arena(color)
 			end
 		end
 	end

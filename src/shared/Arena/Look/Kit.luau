@@ -7,6 +7,7 @@
 
 local Arena = script.Parent.Parent
 local Mech = Arena.Parent.Mech
+local Glow = require(Mech.Glow)
 local Meshes = require(Mech.Meshes)
 local Shape = require(Mech.Shape)
 local Plan = require(Arena.Plan)
@@ -224,7 +225,7 @@ function Kit.build(items: { Item }, model: Model, at: CFrame): Count
 			local ok, problem = pcall(function()
 				local shape = Shape.new()
 				item.draw(shape)
-				place(item, (Meshes.build(shape, item.light or Kit.COLD)))
+				place(item, (Meshes.build(shape, Glow.arena(item.light or Kit.COLD))))
 			end)
 			if not ok then
 				failure = `{item.name}: {problem}`

@@ -33,6 +33,7 @@ Read this before searching the code.
 | `src/shared/Mech/Helm.luau` | On the driver's client: what the driver wants now. `Drive` and `Puppet` write and read it |
 | `src/shared/Mech/Puppet.luau` | Client: runs Pilot and Motion for one model, sets the joints every frame, tells Effects what happens |
 | `src/shared/Mech/Effects.luau` | Client: what one mech does around itself (light, bolt, sparks, electricity, dust, smoke, blowing up), with sound and shaking |
+| `src/shared/Mech/Glow.luau` | How strongly Neon glows, on the robots and in the arena: the one place to make it weaker or stronger |
 | `src/shared/Mech/Burst.luau` | Client: dust, lumps, rings, sparks that bounce, arcs of electricity and burnt places, from a fixed number of parts that are used again |
 | `src/shared/Mech/Sounds.luau` | All sounds in one list: id, start, volume, speed; the listener with the limiter |
 | `src/shared/Mech/Shake.luau` | Client: camera shake; off when the player has reduced motion switched on |

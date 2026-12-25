@@ -6,6 +6,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
+local Glow = require(Mech:WaitForChild("Glow"))
 local Motion = require(Mech:WaitForChild("Motion"))
 local Paints = require(Mech:WaitForChild("Paints"))
 local Pilot = require(Mech:WaitForChild("Pilot"))
@@ -409,7 +410,7 @@ function Stage.step(self: Stage, dt: number)
 	-- Full colours would drown the robot in light.
 	local bright = SLEEP:Lerp(color, CALM):Lerp(Color3.new(1, 1, 1), math.clamp(self.flash * 0.4, 0, 1))
 	for _, part in self.glowing do
-		part.Color = bright
+		part.Color = Glow.robot(bright)
 	end
 	for _, lamp in self.lamps do
 		lamp.Color = color

@@ -2,6 +2,7 @@
 -- Big fighting mechs made completely by code. `Mech.build()` makes the model of a robot; every plate that will move is a
 -- piece with its own Motor6D, listed by Rig.luau and drawn in Bodies/.
 
+local Glow = require(script.Glow)
 local Meshes = require(script.Meshes)
 local Paints = require(script.Paints)
 local Rig = require(script.Rig)
@@ -42,7 +43,7 @@ function Mech.paint(model: Model, id: string)
 	for _, part in model:GetChildren() do
 		if part:IsA("MeshPart") then
 			if part.Material == Enum.Material.Neon then
-				part.Color = robot.glow
+				part.Color = Glow.robot(robot.glow)
 			elseif part:GetAttribute("Painted") then
 				part.TextureContent = picture
 			end
@@ -72,7 +73,7 @@ function Mech.build(ground: CFrame, id: string): Built
 	local failure: string?
 	for _, piece in rig.pieces do
 		task.spawn(function()
-			local ok, parts, amount = pcall(Meshes.build, piece.shape, robot.glow, sheet)
+			local ok, parts, amount = pcall(Meshes.build, piece.shape, Glow.robot(robot.glow), sheet)
 			if ok then
 				made[piece.name] = parts
 				triangles += amount

@@ -5,6 +5,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Glow = require(script.Parent.Glow)
 local Templates = require(script.Parent.Templates)
 
 local Burst = {}
@@ -288,7 +289,7 @@ end
 
 -- A ring of light around the Y axis of `frame`.
 function Burst.ring(frame: CFrame, from: number, to: number, life: number, color: Color3?)
-	local body = take("Ring", color or ICE)
+	local body = take("Ring", Glow.robot(color or ICE))
 	if body then
 		body.frame, body.from, body.to, body.life = frame, from, to, life
 	end
@@ -331,7 +332,7 @@ function Burst.arc(from: Vector3, to: Vector3, color: Color3, width: number?)
 		if i < pieces then
 			place += Vector3.new(between(-1, 1), between(-1, 1), between(-1, 1)) * wild
 		end
-		local body = take("Arc", color)
+		local body = take("Arc", Glow.robot(color, 1))
 		if body then
 			body.parts[1].Color = color:Lerp(WHITE, 0.55)
 			body.frame = CFrame.lookAt((last + place) / 2, place + Vector3.new(0, 0, 0.001))
@@ -344,7 +345,7 @@ end
 local burnt = 0
 -- A burnt place on the ground that glows and cools down.
 function Burst.scorch(position: Vector3, radius: number, color: Color3)
-	local body = take("Scorch", color)
+	local body = take("Scorch", Glow.robot(color))
 	if body then
 		-- Never two at the same height, or they flicker.
 		burnt = (burnt + 1) % COUNTS.Scorch
