@@ -11,7 +11,7 @@ local Match = {}
 Match.__index = Match
 
 -- Rounds that decide a match between players.
-local WINS = 2
+local WINS = 3
 Match.WINS = WINS
 
 export type Mode = "off" | "duel" | "solo" | "versus"

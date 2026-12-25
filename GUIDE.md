@@ -148,7 +148,7 @@ hangar use clones, so choosing a robot takes no time.
 - One arena, two corners. `MechMode`: `off`, `solo` (a player and the computer), `versus` (two players) or `duel` (the computer has both).
 - Alone, a player chooses the enemy and the level. The next player who chooses a robot takes the place of the computer at once ("New challenger").
   Everybody after that waits in the line.
-- Between players the first with 2 won rounds wins the match. The winner stays, the loser goes to the end of the line, the first of the line comes in.
+- Between players the first with 3 won rounds wins the match (`WINS` in `Match`, owner, 2026-12-25), so at most 5 rounds. The winner stays, the loser goes to the end of the line, the first of the line comes in.
   With nobody in the line the two fight again. Against the computer the rounds go on until the player leaves.
 - Who leaves, dies, disconnects or presses nothing for 40 s against a player (`AWAY`) makes room: the first of the line comes in, or else the computer.
 - Every round starts in the corners with a countdown of 3 s. `MechStart` is the time of the start by the clock of the server, so everybody sees the same.
@@ -318,6 +318,7 @@ nothing in it, a second new player who waits, comes in after 75 s and after the 
 The cockpit (2026-12-25), one and two real clients: all four robots inside with punch, cannon and power, Frost and Volt knocked out, a match that begins while
 one is inside, V back and forth, getting out, the choice screen opened from inside, the view remembered in the next test; 60 frames per second, no frame over 27 ms.
 The real stores: `StoreCheck` passes, a score arrives in the ordered store.
-Not tried: a round against a player played to the end from inside, touch and gamepad in a fight and on the choice screen (no phone tests, the owner's wish), more than three players, two people who really play against
+A match to 3 won rounds with two real clients (3:0, then the rematch), the winner in the cockpit all the time.
+Not tried: a match that goes to the fifth round, touch and gamepad in a fight and on the choice screen (no phone tests, the owner's wish), more than three players, two people who really play against
 each other, a published game. "Allow Mesh / Image APIs"
 is on in "Robot Fight"; a place where it is off builds no robot.

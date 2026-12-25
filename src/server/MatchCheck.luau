@@ -48,7 +48,9 @@ return function(): string
 
 	check("one round is not the match", match:won(1), false)
 	check("one each", match:won(-1), false)
-	check("two rounds are", match:won(1), true)
+	check("two rounds are not", match:won(1), false)
+	check("two each", match:won(-1), false)
+	check("three rounds are", match:won(1), true)
 	check("the loser makes room", match:turn(), "Ana")
 	check("  and is the last one in the line", show(match), "Eva Colossus 0:0 Ivo Magma / Leo Volt / Ana Volt")
 	check("  the winner's streak", match.corners[1].streak, 1)
@@ -69,6 +71,7 @@ return function(): string
 	match:ask("Ana", "Volt", "Frost")
 	match:ask("Ivo", "Magma", "Frost")
 	match:won(-1)
+	match:won(-1)
 	check("a rematch when nobody waits", match:won(-1) and match:turn() == nil, true)
 	check("  corners", show(match), "Ana Volt 0:0 Ivo Magma")
 	match:ask("Eva", "Frost", "Frost")
@@ -76,9 +79,11 @@ return function(): string
 	away.Eva = true
 	match:won(1)
 	match:won(1)
+	match:won(1)
 	match:turn()
 	check("who is not there is passed over", show(match), "Leo Colossus 0:0 Ivo Magma / Eva Frost / Ana Volt")
 	away.Eva, away.Ana = true, true
+	match:won(1)
 	match:won(1)
 	match:won(1)
 	check("nobody in the line is there", match:turn(), nil)

@@ -72,7 +72,9 @@ here (not only in the local memory) and commit.
   11. first person view from inside the robot's cockpit, switched with V (level: high). The arms of the mech must look as if they are outside the
   glass, never coming out of the cabin (owner, 2026-12-25).
   All eleven are done (2026-12-25). The real data stores were tried too: the owner has switched on Studio API access.
-- Next, asked for by the owner on 2026-12-25: 12. new maps, with a choice of the map and "random". 13. game modes. Not started.
+- A match between players is won with 3 rounds (owner, 2026-12-25).
+- Next, asked for by the owner on 2026-12-25, in this order: 12. players choose whom they fight, and can choose to fight only the computer, with no
+  other player coming in. 13. game modes. 14. new maps, with a choice of the map and "random": last, the owner said so. Not started.
 - Asked for by the owner on 2026-12-25, during phase 10: better sounds without the needless ones, better effects (sparks and all others), then pictures, a
   video, a description and everything else that publishing needs. Publishing and uploading themselves need the owner's yes.
 
