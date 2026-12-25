@@ -41,9 +41,11 @@ here (not only in the local memory) and commit.
   dark cartoon outlines, glowing cyan strips, and a right arm that lifts, opens plate by plate, extends a barrel and
   becomes a giant cannon.
 - Our own design, never a copy of the robot in the video.
-- Confirmed by the owner (2026-12-24): a snow digger robot, dark blue and orange armour, ice blue lights, the right arm
-  opens into a giant drill or snow cannon; perhaps later in Snow Dig's Big Dig event.
-- Its own marks, keep them: a snowflake reactor in the chest, a drill for a hand, a snow plough blade on the left shoulder,
+- **The robot is for fighting, not for digging** (owner, 2026-12-25). This replaces the first idea of a snow digger: don't
+  build or suggest digging. "Snow digger" and `SnowDigger` in the code and the guide are only the old name.
+- The look, confirmed by the owner (2026-12-24): dark blue and orange armour, ice blue lights, the right arm opens into a
+  giant drill or snow cannon.
+- Its own marks, kept until the owner says otherwise: a snowflake reactor in the chest, a drill for a hand, a snow plough blade on the left shoulder,
   snowcat tracks on the calves, a miner's lamp on the forehead.
 - Made by code, without uploads. Where everything is: `GUIDE.md`. Read it before searching the code, and update it in the
   same commit.
