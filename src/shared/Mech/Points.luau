@@ -31,6 +31,8 @@ export type Save = {
 	Taught: boolean,
 	-- Drives with the view from inside the head.
 	Cockpit: boolean,
+	-- Drives without the list of controls on the screen.
+	Bare: boolean,
 }
 export type Fight = {
 	-- As in Modes.

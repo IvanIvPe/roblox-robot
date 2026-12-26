@@ -1,7 +1,7 @@
 --!strict
 -- What the player can press in a fight, with keys and a gamepad. On a computer a list on the right edge; on a phone round buttons
 -- under the right thumb (Round), and what is not for fighting small at the top left. In the training only those that were learned
--- already.
+-- already. Whoever knows the keys hides the list with one of them ("Hide"); on a phone everything stays, there is nothing else to press.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -20,6 +20,7 @@ local Robots = require(Shared:WaitForChild("Mech"):WaitForChild("Robots"))
 local Round = require(script:WaitForChild("Round"))
 local TAG = (require(Shared:WaitForChild("Mech")) :: any).TAG
 local remote = ReplicatedStorage:WaitForChild("MechCommand") :: RemoteEvent
+local viewRemote = ReplicatedStorage:WaitForChild("MechView") :: RemoteEvent
 
 local player = Players.LocalPlayer
 local NAVY, ICE, SNOW = Color3.fromRGB(20, 28, 58), Color3.fromRGB(70, 205, 245), Color3.fromRGB(235, 245, 255)
@@ -44,6 +45,9 @@ local PHONE, GROWS, SMALLEST, LARGEST = Vector2.new(667, 317), 0.5, 0.88, 1.45
 local SMALL_WIDTH, SMALL_HEIGHT, SMALL_SIZE, SMALL_AT = 74, 40, 14, Vector2.new(8, 6)
 -- Getting out has to be pressed twice there, within so many seconds: a thumb goes wrong easily, and a fight would be lost.
 local SURE = 3
+
+-- Without the list one line tells for so many seconds how it comes back, and fades at the end; again whenever the player gets into a mech.
+local HINT, HINT_FADE = 5, 0.8
 
 -- Whoever holds the button for punch and shot goes on with it, this often.
 local AGAIN = 0.25
@@ -98,6 +102,12 @@ end
 local sureUntil = 0
 local refresh: () -> ()
 
+-- Whether the player has hidden the list, whether it was chosen here already or is still the one of the save, and until when the line is there.
+local bare, decided, hintUntil = false, false, 0
+local function hint()
+	hintUntil = os.clock() + HINT
+end
+
 -- What a press on each of them does, and letting go.
 local function press(command: Commands.Command, down: boolean)
 	if command.hold then
@@ -110,6 +120,11 @@ local function press(command: Commands.Command, down: boolean)
 		end
 	elseif not down then
 		return
+	elseif command.name == "Hide" then
+		bare, decided = not bare, true
+		hint()
+		viewRemote:FireServer(nil, bare)
+		refresh()
 	elseif command.fires then
 		((Helm :: any)[command.fires] :: BindableEvent):Fire()
 	elseif command.name == "Leave" and touch and os.clock() > sureUntil then
@@ -198,7 +213,7 @@ end
 
 -- The power of the robot is not ready before this time.
 local powerAt = 0
-local wasWatching, wasInside = false, false
+local wasWatching, wasInside, wasMine = false, false, false
 
 function refresh()
 	touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
@@ -207,6 +222,12 @@ function refresh()
 	wasWatching, wasInside = Helm.watching, Helm.cockpit
 	local step = player:GetAttribute("MechLesson") :: string?
 	local hides = if ReplicatedStorage:GetAttribute("MechFight") == "lesson" then step else nil
+	if mine and not wasMine then
+		hint()
+	end
+	wasMine = mine
+	local away = bare and mine and not touch and not hides
+	local hinted = os.clock() < hintUntil
 	local robot = if model then Robots.of(model) else nil
 	local count = 0
 	for _, command in Commands.list do
@@ -214,6 +235,7 @@ function refresh()
 		local on = if name == "Watch"
 			then Helm.watching
 			elseif name == "View" then Helm.cockpit
+			elseif name == "Hide" then bare
 			else model ~= nil and model:GetAttribute(command.state or name) == true
 		local text = if on and command.on then command.on else command.text
 		local short = if on and command.shortOn then command.shortOn else command.short
@@ -240,7 +262,8 @@ function refresh()
 			and (not command.needs or player:GetAttribute(command.needs) ~= nil)
 			-- The robot stays the same for a whole cup.
 			and (name ~= "Choose" or not player:GetAttribute("MechCup"))
-			and (not hides or Lessons.shows(hides, name) and name ~= "Choose" and name ~= "View")
+			and (name ~= "Hide" or not touch)
+			and (not hides or Lessons.shows(hides, name) and name ~= "Choose" and name ~= "View" and name ~= "Hide")
 		actions[name].Enabled = usable
 
 		local round = rounds[name]
@@ -260,7 +283,7 @@ function refresh()
 		if round then
 			round:show(usable and touch)
 		end
-		local listed = usable and not (round and touch)
+		local listed = usable and not (round and touch) and (not away or name == "Hide" and hinted)
 		local button = buttons[name]
 		button.Visible = listed
 		button.TextSize = if touch then SMALL_SIZE else SIZE
@@ -311,6 +334,25 @@ local function glow()
 	end
 end
 
+-- The line that is left of a hidden list.
+local faded = 0
+local function fade()
+	local button = buttons.Hide
+	local left = hintUntil - os.clock()
+	local gone = if bare then math.clamp(1 - left / HINT_FADE, 0, 1) else 0
+	if gone == faded then
+		return
+	end
+	faded = gone
+	button.TextTransparency = gone
+	button.BackgroundTransparency = 0.15 + 0.85 * gone
+	local stroke = button:FindFirstChildWhichIsA("UIStroke") :: UIStroke
+	stroke.Transparency = gone
+	if gone == 1 then
+		refresh()
+	end
+end
+
 -- Counts down on the button of the power, with letters that shake.
 local canBoost = true
 local function countDown()
@@ -323,6 +365,7 @@ local function countDown()
 	elseif Helm.attack and os.clock() >= againAt then
 		attack()
 	end
+	fade()
 	glow()
 	if canBoost ~= (Helm.boosts > 0.999) then
 		canBoost = not canBoost
@@ -402,7 +445,16 @@ end
 
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(refresh)
-Mine.changed.Event:Connect(refresh)
+-- What was chosen the last time, as soon as the save is there.
+local function remember()
+	local save = Mine.save
+	if save and not decided then
+		decided = true
+		bare = save.Bare
+	end
+	refresh()
+end
+Mine.changed.Event:Connect(remember)
 for _, name in { "MechPlace", "MechFight" } do
 	ReplicatedStorage:GetAttributeChangedSignal(name):Connect(refresh)
 end
@@ -413,7 +465,7 @@ CollectionService:GetInstanceAddedSignal(TAG):Connect(follow)
 for _, mech in CollectionService:GetTagged(TAG) do
 	follow(mech)
 end
-refresh()
+remember()
 RunService.PreRender:Connect(countDown)
 
 context.Parent = ReplicatedStorage

@@ -50,6 +50,7 @@ Space – boost to any side
 C – open and close the cannon
 R – power
 V – cockpit view
+H – hide or show the controls
 G – choose a robot and who to fight
 ```
 

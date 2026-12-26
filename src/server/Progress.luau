@@ -5,7 +5,8 @@
 -- a note instead of points. A failed load is never treated like a new player, or it would overwrite the old save.
 --
 -- `MechProgress` (server to one client): the save, and what the last fight gave. `MechPaint(robot, paint, buy)`: a wish.
--- `MechView(inside)`: which camera the player drives with, for the next time.
+-- `MechView(inside, bare)`: which camera the player drives with, and whether without the list of controls, for the next time.
+-- What is nil stays as it is.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -226,10 +227,16 @@ function paintRemote.OnServerInvoke(player: Player, robot: unknown, paint: unkno
 	return true
 end
 
-viewRemote.OnServerEvent:Connect(function(player: Player, inside: unknown)
+viewRemote.OnServerEvent:Connect(function(player: Player, inside: unknown, bare: unknown)
 	local save = saveOf(player)
-	if save and type(inside) == "boolean" then
+	if not save then
+		return
+	end
+	if type(inside) == "boolean" then
 		save.Cockpit = inside
+	end
+	if type(bare) == "boolean" then
+		save.Bare = bare
 	end
 end)
 

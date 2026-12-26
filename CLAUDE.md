@@ -80,6 +80,7 @@ here (not only in the local memory) and commit.
 - A match between players is won with 3 rounds (owner, 2026-12-25).
 - Every robot has a quick boost to any side (Space); how many, how fast and how far depends on the robot (owner's wish, 2026-12-25).
 - The rules of the game modes and of the maps were picked by Claude and are in `GUIDE.md`, chapters "The games" and "The maps"; the owner can change them.
+- Whoever knows the keys can hide the list of controls during a fight (owner, 2026-12-26): H, remembered for the next time.
 - Every map has the same circle and the same starts; only the covers are different. A map must be fair for both sides and for all four robots: measure it with `Balance`.
 - Mobile support was asked for by the owner on 2026-12-25; how it works was picked by Claude and is in `GUIDE.md`, chapter "On a phone". It was tried only in the simulator, never on a real phone.
 - Whom to fight (owner, 2026-12-25): the player chooses between the computer and a real player. Who fights the computer stays with the computer:

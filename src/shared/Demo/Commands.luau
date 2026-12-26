@@ -116,6 +116,16 @@ Commands.list = {
 		needs = "MechLesson",
 	},
 	{ name = "Leave", text = "Get out", short = "Get out", key = Key.E, pad = Key.ButtonB, places = INSIDE },
+	-- Only on this client, see client/Buttons: the whole list goes away for whoever knows the keys.
+	{
+		name = "Hide",
+		text = "Hide controls",
+		on = "Show controls",
+		short = "Hide",
+		key = Key.H,
+		pad = Key.DPadRight,
+		places = INSIDE,
+	},
 } :: { Command }
 
 Commands.byName = {} :: { [string]: Command }

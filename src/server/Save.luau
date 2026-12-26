@@ -27,6 +27,7 @@ Save.TEMPLATE = {
 	Map = "",
 	Taught = false,
 	Cockpit = false,
+	Bare = false,
 } :: Points.Save
 
 -- Far more than anybody can earn, and still exact.
@@ -78,6 +79,7 @@ function Save.repair(data: any)
 	-- Who has earned something knows how to fight; saves from before the training have no word about it.
 	data.Taught = data.Taught == true or data.Earned > 0
 	data.Cockpit = data.Cockpit == true
+	data.Bare = data.Bare == true
 end
 
 return Save

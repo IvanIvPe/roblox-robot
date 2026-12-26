@@ -351,6 +351,9 @@ The owner asked for new maps with a choice and "random" (2026-12-25); the four a
 - V changes between the camera behind the mech and the one inside its head (`Helm.cockpit`). The view is saved (`Cockpit` in the save, sent over
   `MechView`). `Drive` puts the camera at the neck, takes over only a third of the nodding, goes only down in a knockout and keeps 14 studs
   from the middle of the enemy, or it would end up inside it. Aiming is the same in both.
+- H hides the list of controls on the right and brings it back (owner's wish, 2026-12-26); all keys go on working. It is saved (`Bare`, also sent
+  over `MechView`). For 5 seconds after hiding, and whenever the player gets into a mech, one line tells how it comes back. The training always
+  shows its buttons, and on a phone nothing can be hidden, because there the buttons are the only way to play. It is all in `Buttons`.
 - The cabin is drawn for a field of view of 78 and 16:9 and made wider or narrower for other screens. On the client it is five times smaller and
   closer (`SMALL`), so that the arms of the mech are always behind the glass. It has no shake of its own; it lags behind a turning camera by 2 degrees at most.
   Lights turn red at a hit and below 35% health, cracks come at 70, 45 and 22%, everything goes dark in a knockout.

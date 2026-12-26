@@ -176,6 +176,7 @@ return function(): string
 	Save.repair(broken)
 	check("  nonsense is no yes", broken.Taught, false)
 	check("the view of an old save is the one from behind", broken.Cockpit, false)
+	check("  and the controls are on the screen", broken.Bare, false)
 	broken.Points = 500
 	Save.repair(broken)
 	check("what one has was earned", broken.Earned, 500)
