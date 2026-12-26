@@ -1,6 +1,6 @@
 # Objava igre
 
-Sve je spremno na računaru, ništa nije poslato na Roblox. Redosled ispod je redosled klikova.
+Stanje 26.12.2026: igra je objavljena (verzija 100, 12:04) i otvorena za igrače 16+, ali na stranici još stoji ime „Robot Fight“ i nema opisa, ikonice, slika, snimka ni popunjenog upitnika.
 
 ## Naziv
 
@@ -8,34 +8,25 @@ Sve je spremno na računaru, ništa nije poslato na Roblox. Redosled ispod je re
 
 Druga dva predloga: `Robot Knockout 🤖💥`, `Mech Fight Arena 🤖`. Pretraga na internetu 26.12.2026. nije našla Roblox igru baš sa ovim nazivom (najbliže su „Mecha Mayhem“, „Ragdoll Robot Boxing“ i „Create a Robot Fighter“). Pre objave ga ipak ukucaj i u pretragu na samom Robloxu.
 
-## Opis (kopiraj ceo blok)
+## Opis (kopiraj ceo blok; Roblox prima najviše 1000 znakova)
 
 ```
 Jump into a giant robot and knock your enemy out! 🤖💥
-
-Your arm opens plate by plate and turns into a cannon. Shoot from far away, or run in and hit with a drill, a claw, two blades or a huge hammer.
+Your arm opens plate by plate and turns into a cannon.
 
 🤖 FOUR ROBOTS
 ❄️ Frost Breaker – freezes everything around it
-🔥 Magma Breaker – breathes fire out of its chest
-⚡ Volt Reaper – shoots forward like lightning and cuts
-🛡️ Iron Colossus – a walking fortress with a quake hammer
+🔥 Magma Breaker – breathes fire
+⚡ Volt Reaper – strikes like lightning
+🛡️ Iron Colossus – a walking fortress
 
 🎮 FOUR GAMES, alone or with friends
-⚔️ Duel – one against one
-🤝 2 vs 2 – you and a friend against two robots
-🌊 Waves – how long can you hold out?
-🥇 Cup – eight robots, one winner
+⚔️ Duel  🤝 2 vs 2  🌊 Waves  🥇 Cup
 
-🗺️ FOUR MAPS, or a random one every time
-🌃 City – neon lights at night
-🧊 Ice – covers break fast and grow back fast
-🌋 Lava – thick rocks under a volcano
-🪐 Orbit – open space, little to hide behind
+🗺️ FOUR MAPS: City, Ice, Lava, Orbit
 
-👊 Challenge any player on the server, or meet your friends in a lobby
-🧠 Or fight only the computer: Easy, Normal, Hard and Extreme. Nobody interrupts you
-👀 Watch the fights of others
+👊 Challenge any player on the server, or meet friends in a lobby
+🧠 Or fight only the computer, from Easy to Extreme
 🧱 Hide behind covers, until they break
 🎨 Win fights, get points, unlock new colors
 🏆 Climb the leaderboard
@@ -47,7 +38,7 @@ WASD – walk
 Left click – punch or shoot
 Right click – shield
 Space – boost to any side
-C – open and close the cannon
+C – cannon
 R – power
 V – cockpit view
 H – hide or show the controls
@@ -80,9 +71,9 @@ Zato je redosled: prvo 16+ i prijatelji, bez plaćanja, pa odluka o ostalima kad
 
 | Podešavanje | Vrednost | Zašto |
 |---|---|---|
-| Najviše igrača (Max Players) | **8** (sada je 60) | Svaki par ima svoju borbu, a svaka šalje oko 5 KB/s svim igračima na serveru. Kup prima najviše 8 |
+| Najviše igrača (Max Players) | **8** (podešeno 26.12.2026) | Svaki par ima svoju borbu, a svaka šalje oko 5 KB/s svim igračima na serveru. Kup prima najviše 8 |
 | Uređaji | računar, telefon, tablet | Tu su napravljene komande. Konzolu i VR ostavi isključene: džojstik u borbi nije isproban |
-| Žanr (Genre) | Fighting ili najbliže tome | Zavisi od toga šta lista nudi |
+| Žanr (Genre) | Action, Battlegrounds & Fighting (već stoji) | Roblox ne da promenu do 24.1.2027 |
 | Privatni serveri | besplatni | Lakše se igra sa drugarima |
 | Allow Mesh / Image APIs | **uključeno** | Bez toga nema nijednog robota. Posle objave prvo to pogledaj |
 | API Services (Security) | uključeno | Samo za probe u Studiju |
@@ -92,9 +83,9 @@ Zato je redosled: prvo 16+ i prijatelji, bez plaćanja, pa odluka o ostalima kad
 
 1. [x] U Studiju: Experience Settings > Security > **Enable Studio Access to API Services** (uključeno 25.12.2026).
 2. [x] Provera pravog čuvanja: prošla, i tabela najboljih se upisuje (25.12.2026). Baza odgovara i 26.12.2026.
-3. [x] Ostaci Snow Dig igre (`ServerScriptService.Server`, `StarterPlayerScripts.Client`, `ServerStorage.UnitTest`) su obrisani iz mesta 26.12.2026. Važi tek kad sačuvaš mesto: Ctrl+S.
+3. [x] Ostaci Snow Dig igre (`ServerScriptService.Server`, `StarterPlayerScripts.Client`, `ServerStorage.UnitTest`) su obrisani iz mesta 26.12.2026.
 4. [ ] Podešavanja iz tabele iznad.
-5. [ ] Ctrl+S u Studiju, pa File > Publish to Roblox.
+5. [x] Ctrl+S u Studiju, pa File > Publish to Roblox (verzija 100). Tako i posle svake izmene.
 6. [ ] Creator Hub: naziv, opis, ikonica, slike, snimak.
 7. [ ] Upitnik o sadržaju (ispod).
 8. [ ] Prvo pusti samo prijateljima. Odigrajte nekoliko borbi, pogledajte da li se poeni čuvaju i da li se roboti vide, pa tek onda otvori za sve.
