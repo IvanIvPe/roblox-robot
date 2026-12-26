@@ -24,6 +24,7 @@ Save.TEMPLATE = {
 	Robot = "",
 	Level = "",
 	Mode = "",
+	Map = "",
 	Taught = false,
 	Cockpit = false,
 } :: Points.Save
@@ -73,6 +74,7 @@ function Save.repair(data: any)
 		return if type(paint) == "string" then paint else nil
 	end)
 	data.Robot, data.Level, data.Mode = text(data.Robot), text(data.Level), text(data.Mode)
+	data.Map = text(data.Map)
 	-- Who has earned something knows how to fight; saves from before the training have no word about it.
 	data.Taught = data.Taught == true or data.Earned > 0
 	data.Cockpit = data.Cockpit == true

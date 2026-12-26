@@ -191,6 +191,7 @@ return {
 			shape:both(pylon)
 		end,
 		angles = Kit.GATES,
+		tinted = true,
 		shadow = true,
 	},
 	{

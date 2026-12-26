@@ -27,6 +27,8 @@ Kit.PALE = rgb(146, 160, 194)
 -- Light that belongs to nobody, and light that waits for the colour of a robot.
 Kit.COLD = rgb(120, 160, 225)
 Kit.WAITING = rgb(104, 134, 196)
+-- What becomes white in the tinted parts.
+Kit.BRIGHTEST = 0.8
 
 -- Half the angle of one side of the wall, and what half of it measures one stud from the middle.
 Kit.STEP = 360 / Plan.SIDES
@@ -120,6 +122,47 @@ function Kit.peg(
 	table.insert(shape.paint, { points = points, triangles = triangles, line = 0 })
 end
 
+-- An upright body over the outline `foot` (x and z, a ring). For every level its height, how much of the outline is left there around
+-- the middle (0 is a tip), and how far it has moved.
+function Kit.prism(
+	shape: Shape.Shape,
+	frame: CFrame,
+	foot: { Vector2 },
+	levels: { { y: number, share: number, x: number?, z: number? } },
+	options: Shape.Options
+)
+	local middle = Vector2.zero
+	for _, p in foot do
+		middle += p / #foot
+	end
+	local rings = {}
+	for i, level in levels do
+		local x, z = level.x or 0, level.z or 0
+		if level.share <= 0 then
+			rings[i] = { v3(middle.X + x, level.y, middle.Y + z) }
+			continue
+		end
+		local ring = {}
+		for k, p in foot do
+			local q = middle + (p - middle) * level.share
+			ring[k] = v3(q.X + x, level.y, q.Y + z)
+		end
+		rings[i] = ring
+	end
+	shape:rings(frame, rings, options)
+end
+
+-- An irregular outline with `count` corners for a rock, always inside of `radius`.
+function Kit.outline(random: Random, count: number, radius: number, rough: number): { Vector2 }
+	local points = {}
+	local turn = random:NextNumber(0, 6.28)
+	for i = 1, count do
+		local a = turn + (i + random:NextNumber(-0.25, 0.25) * rough) / count * 2 * math.pi
+		points[i] = Vector2.new(math.cos(a), math.sin(a)) * radius * (1 - rough * random:NextNumber(0, 0.5))
+	end
+	return points
+end
+
 -- A block that fills its side of the ring between two radii, from corner to corner. Each level: height, inner and outer
 -- radius, and how far it stays away from the corners.
 function Kit.arc(
@@ -150,6 +193,8 @@ export type Item = {
 	light: Color3?,
 	-- Its lights take the colour of the robot on their half.
 	team: boolean?,
+	-- Its paint is grey here and takes the tone of the map on the clients (Themes).
+	tinted: boolean?,
 	-- Audience: all of it takes the colour. The number of the group.
 	fans: number?,
 	shadow: boolean?,
@@ -171,6 +216,17 @@ local function teamAt(angle: number): number
 		return if math.sin(math.rad(angle)) > 0 then 1 else -1
 	end
 	return if x > 0 then 1 else -1
+end
+
+-- The brightest tone of the steel becomes nearly white, so that a tint can bring back any other colour.
+local function neutral(shape: Shape.Shape)
+	for _, solid in shape.paint do
+		for _, triangle in solid.triangles do
+			local color = triangle.color
+			local tone = math.min(math.max(color.R, color.G, color.B) / Kit.BRIGHTEST, 1)
+			triangle.color = Color3.new(tone, tone, tone)
+		end
+	end
 end
 
 -- Draws every item, makes its meshes and puts copies of them around `at` into folders of `model`. Yields.
@@ -204,9 +260,12 @@ function Kit.build(items: { Item }, model: Model, at: CFrame): Count
 			for i, angle in item.angles do
 				local copy = if i == #item.angles then part else part:Clone()
 				copy.CFrame = at * Kit.ring(angle) * CFrame.new(entry.center)
+				copy:SetAttribute("Angle", math.atan2(math.sin(math.rad(angle)), math.cos(math.rad(angle))))
 				if follows then
 					copy:SetAttribute("Team", teamAt(angle))
-					copy:SetAttribute("Angle", math.atan2(math.sin(math.rad(angle)), math.cos(math.rad(angle))))
+				end
+				if item.tinted and entry.kind == "paint" then
+					copy:SetAttribute("Tinted", true)
 				end
 				if item.fans then
 					copy:SetAttribute("Fans", item.fans)
@@ -225,6 +284,9 @@ function Kit.build(items: { Item }, model: Model, at: CFrame): Count
 			local ok, problem = pcall(function()
 				local shape = Shape.new()
 				item.draw(shape)
+				if item.tinted then
+					neutral(shape)
+				end
 				place(item, (Meshes.build(shape, Glow.arena(item.light or Kit.COLD))))
 			end)
 			if not ok then

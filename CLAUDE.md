@@ -49,7 +49,7 @@ here (not only in the local memory) and commit.
   picked by Claude, the owner can change them: "Frost Breaker" (blue and orange, drill), "Magma Breaker" (crimson and black, lava claw),
   "Volt Reaper" (white and violet, thin and fast, blades), "Iron Colossus" (army green and brass, huge, hammer).
 - The player can choose how hard the computer is (owner, 2026-12-25): Easy, Normal, Hard, Extreme.
-- Neon must not be too strong (owner, 2026-12-25). `src/shared/Mech/Glow.luau` is the one place that sets it, `shared/Arena/Light.luau` the bloom.
+- Neon must not be too strong (owner, 2026-12-25). `src/shared/Mech/Glow.luau` is the one place that sets it, `shared/Arena/Themes.luau` the bloom of every map.
 - While the power (R) loads, the letters on its button shake and the seconds count down (owner, 2026-12-25).
 - Progress (phase 9, the owner agreed to the idea on 2026-12-25): wins and points are saved, points unlock colours, a board shows the best players.
   Points never make a robot stronger. The gold paint can only be won, not bought.
@@ -73,11 +73,13 @@ here (not only in the local memory) and commit.
   glass, never coming out of the cabin (owner, 2026-12-25).
   12. choosing whom to fight: the computer, a challenge or a lobby; every pair has its own fight, there is no line any more (level: high).
   13. game modes: duel, 2 vs 2, waves and a cup, each against the computer or with players in a lobby (level: high).
-  All thirteen are done (2026-12-25). The real data stores were tried too: the owner has switched on Studio API access.
+  14. maps: city, ice, lava, orbit, with a choice and "random" (level: high).
+  All fourteen are done (2026-12-25). The real data stores were tried too: the owner has switched on Studio API access.
 - A match between players is won with 3 rounds (owner, 2026-12-25).
 - Every robot has a quick boost to any side (Space); how many, how fast and how far depends on the robot (owner's wish, 2026-12-25).
-- The rules of the game modes were picked by Claude and are in `GUIDE.md`, chapter "The games"; the owner can change them.
-- Next, asked for by the owner on 2026-12-25: 14. new maps, with a choice of the map and "random": last, the owner said so. Not started, ask first.
+- The rules of the game modes and of the maps were picked by Claude and are in `GUIDE.md`, chapters "The games" and "The maps"; the owner can change them.
+- Every map has the same circle and the same starts; only the covers are different. A map must be fair for both sides and for all four robots: measure it with `Balance`.
+- Next, asked for by the owner on 2026-12-25: 15. mobile support, "in one of the next phases". Not started, ask first. In that phase phones are tested again.
 - Whom to fight (owner, 2026-12-25): the player chooses between the computer and a real player. Who fights the computer stays with the computer:
   nobody ever comes into that fight. Against a real player there are two ways: challenge somebody on this server to a duel, or go into a lobby
   on this server together; the fight begins when they click FIGHT.

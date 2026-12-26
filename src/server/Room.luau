@@ -2,7 +2,7 @@
 -- One fight: the mechs on both sides, the covers around them, countdown, rounds or waves. Many of them run at the same time
 -- in the same arena: on the server a mech is only numbers, and every client shows the fight that its player sees
 -- (client/Seen). What a client needs for that lies in a folder in `ReplicatedStorage.MechRooms`:
---   attributes `MechGame` (as in Modes), `MechPlace` (as in Commands), `MechFight`, `MechTitle`, `MechStart`, `MechLevel`, `MechWave`
+--   attributes `MechMap` (as in Maps), `MechGame` (as in Modes), `MechPlace` (as in Commands), `MechFight`, `MechTitle`, `MechStart`, `MechLevel`, `MechWave`
 --   `Mech`, once for every mech and new for every round: its attributes, see Puppet      `Covers/1`...: one cover each
 -- `MechFight` is `ready` (the countdown, nobody moves), `lesson` (a training), `on`, `break` (between two waves) or `over`.
 -- Who fights whom, and what comes after a match, is decided in Hall, Cups and Demo.
@@ -27,6 +27,7 @@ local Fight = require(Shared.Mech.Fight)
 local Lessons = require(Shared.Mech.Lessons)
 local Levels = require(Shared.Mech.Levels)
 local Paints = require(Shared.Mech.Paints)
+local Maps = require(Shared.Arena.Maps)
 local Plan = require(Shared.Arena.Plan)
 local Robots = require(Shared.Mech.Robots)
 
@@ -45,8 +46,6 @@ local COUNT = 3
 local START_PAUSE, ROUND_PAUSE = 2.2, Fight.RISE + 1.6
 -- Between two waves, and until the new ones attack.
 local BREAK, WAVE_PAUSE = 4, 1.2
--- They come in this far from the middle.
-local EDGE = 98
 -- The words about a won match stay this much longer than those about a round.
 local MATCH_PAUSE = 1.5
 -- Whoever leaves later than this has given up the match: the other player gets it.
@@ -84,6 +83,8 @@ export type Setup = {
 	second: { Entry },
 	-- How good the computer is.
 	level: Levels.Level,
+	-- Where it is.
+	map: Maps.Map,
 	-- Rounds that win it; without a number it goes on until the player has had enough.
 	limit: number?,
 	-- Over the first countdown.
@@ -430,12 +431,12 @@ local function call(self: Room)
 			table.insert(taken, if place.state then place.fighter.pilot.position else place.home.Position)
 		end
 	end
-	local center = self.arena.at.Position
+	local field = self.ring.field
 	local foes = Waves.foes(self.wave, #self.match.teams[FRIENDS].people)
-	for i, spot in Waves.places(center, EDGE, taken, #foes) do
+	for i, spot in Waves.places(field, taken, #foes) do
 		local foe = foes[i]
 		local entry = { robot = foe.robot, paint = if foe.gold then "Gold" else nil }
-		newPlace(self, ENEMIES, CFrame.lookAt(spot, center), entry, foe.level, foe.most)
+		newPlace(self, ENEMIES, CFrame.lookAt(spot, field.center), entry, foe.level, foe.most)
 	end
 end
 
@@ -468,7 +469,7 @@ function Room.new(id: string, arena: Arena.Arena, setup: Setup, hooks: Hooks): R
 	local covers = Instance.new("Folder")
 	covers.Name = "Covers"
 	covers.Parent = own
-	local ring = Ring.new(arena.at, function(index, share, standing, from)
+	local ring = Ring.new(arena.at, setup.map, function(index, share, standing, from)
 		local state = covers:FindFirstChild(tostring(index)) :: Instance
 		state:SetAttribute("From", from)
 		state:SetAttribute("Health", share)
@@ -526,6 +527,7 @@ function Room.new(id: string, arena: Arena.Arena, setup: Setup, hooks: Hooks): R
 	if setup.game == "waves" then
 		call(self)
 	end
+	publish(self, "MechMap", setup.map.id)
 	publish(self, "MechGame", setup.game)
 	publish(self, "MechPlace", self.place)
 	publish(self, "MechLevel", if mode == "solo" and setup.game ~= "waves" then setup.level.id else nil)

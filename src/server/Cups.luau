@@ -12,6 +12,7 @@ local Match = require(script.Parent.Match)
 local Progress = require(script.Parent.Progress)
 local Room = require(script.Parent.Room)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Maps = require(Shared.Arena.Maps)
 local Levels = require(Shared.Mech.Levels)
 local Paints = require(Shared.Mech.Paints)
 local Robots = require(Shared.Mech.Robots)
@@ -33,6 +34,8 @@ type Run = {
 	id: string,
 	cup: Cup.Cup,
 	level: Levels.Level,
+	-- Where the next fight is.
+	map: () -> Maps.Map,
 	-- Everybody who is still here, also those who have lost.
 	players: { Player },
 	-- The ids of the rooms that run now.
@@ -122,8 +125,9 @@ local function fill(entrants: { Cup.Entrant })
 	table.move(new, 1, #new, #entrants + 1, entrants)
 end
 
--- Begins a cup for these players with their robots. `over` is called when it is done, or when nobody is left.
-function Cups.start(entries: { Room.Entry }, level: Levels.Level, over: (winner: Player?) -> ())
+-- Begins a cup for these players with their robots; `map` says for every fight where it is. `over` is called when it is done, or when
+-- nobody is left.
+function Cups.start(entries: { Room.Entry }, level: Levels.Level, map: () -> Maps.Map, over: (winner: Player?) -> ())
 	count += 1
 	local entrants: { Cup.Entrant }, players: { Player } = {}, {}
 	for i, entry in entries do
@@ -140,6 +144,7 @@ function Cups.start(entries: { Room.Entry }, level: Levels.Level, over: (winner:
 		id = own.Name,
 		cup = Cup.new(entrants),
 		level = level,
+		map = map,
 		players = players,
 		rooms = {},
 		nextAt = begins,
@@ -190,6 +195,7 @@ local function begin(run: Run, pair: Cup.Pair)
 		first = { entry(first) },
 		second = { entry(second) },
 		level = run.level,
+		map = run.map(),
 		limit = limit,
 		title = `{Cup.STAGES[pair.stage]}: first to {limit} wins`,
 	}, function(side)

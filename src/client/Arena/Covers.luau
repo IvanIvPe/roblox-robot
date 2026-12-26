@@ -1,14 +1,17 @@
 --!strict
--- The covers on this client. The server says in the attributes of each: `Health` 0 to 1, `Standing`, and `From`, where the
--- last hit came from. Here a hit throws a plate off, the last one blows it to pieces, and later it comes out of the floor
--- again.
+-- The covers on this client, made for the map of the fight it sees. What client/Seen writes in the attributes of each comes from the
+-- server: `Health` 0 to 1, `Standing`, and `From`, where the last hit came from. Here a hit throws a plate off, the last one blows it
+-- to pieces, and later it comes out of the floor again.
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Plan = require(Shared:WaitForChild("Arena"):WaitForChild("Plan"))
+local Arena = Shared:WaitForChild("Arena")
+local Maps = require(Arena:WaitForChild("Maps"))
+local Plan = require(Arena:WaitForChild("Plan"))
+local Themes = require(Arena:WaitForChild("Themes"))
 local Mech = Shared:WaitForChild("Mech")
 local Burst = require(Mech:WaitForChild("Burst"))
 local Field = require(Mech:WaitForChild("Field"))
@@ -16,7 +19,6 @@ local Glow = require(Mech:WaitForChild("Glow"))
 local Shake = require(Mech:WaitForChild("Shake"))
 local Sounds = require(Mech:WaitForChild("Sounds"))
 local Story = require(script.Parent:WaitForChild("Story"))
-local whole = require(script.Parent:WaitForChild("whole"))
 
 local Covers = {}
 
@@ -38,6 +40,8 @@ type Piece = {
 type Cover = {
 	model: Model,
 	center: Vector3,
+	radius: number,
+	colors: typeof(Themes.City.cover),
 	plates: { Piece },
 	core: Piece,
 	glows: { BasePart },
@@ -52,9 +56,6 @@ type Cover = {
 local FLAT = Vector3.new(1, 0, 1)
 local PARKED = CFrame.new(0, 20000, 0)
 local WHITE = Color3.new(1, 1, 1)
-local LIGHT, HOT = Color3.fromRGB(176, 208, 255), Color3.fromRGB(255, 92, 44)
-local STEEL = Color3.fromRGB(120, 136, 176)
-local SPARK = Color3.fromRGB(255, 124, 28)
 local GRAVITY = 95
 -- A plate lies so long, then sinks into the floor; half of its height and of its thickness.
 local LIES, SINKS = 2.6, 1.1
@@ -141,12 +142,12 @@ local function debris(cover: Cover, way: Vector3, count: number, speed: number)
 	for _ = 1, count do
 		local side = Vector3.new(between(-1, 1), between(0.2, 1.3), between(-1, 1)) * speed
 		Burst.chunk(
-			cover.center + Vector3.yAxis * between(6, 24) + way * Plan.COVER_RADIUS,
+			cover.center + Vector3.yAxis * between(6, 24) + way * cover.radius,
 			side + way * speed * 0.7,
 			between(0.4, 1.3),
 			between(1, 1.9),
 			floor,
-			if math.random() < 0.3 then LIGHT else STEEL
+			if math.random() < 0.3 then cover.colors.light else cover.colors.splinter
 		)
 	end
 end
@@ -161,13 +162,19 @@ local function explode(cover: Cover)
 	cover.core.state = "going"
 	debris(cover, Vector3.zero, 26, 34)
 	for i = 1, 3 do
-		Burst.ring(CFrame.new(center + Vector3.yAxis * (2 + 8 * (i - 1))), 3, 30 - 5 * i, 0.35 + 0.1 * i, LIGHT)
+		Burst.ring(
+			CFrame.new(center + Vector3.yAxis * (2 + 8 * (i - 1))),
+			3,
+			30 - 5 * i,
+			0.35 + 0.1 * i,
+			cover.colors.light
+		)
 	end
 	for _ = 1, 16 do
 		local out = Vector3.new(between(-1, 1), between(0, 1), between(-1, 1))
 		Burst.puff(center + Vector3.yAxis * between(3, 22), out * 34, between(3, 5.5), between(0.6, 1.1))
 	end
-	Burst.sparks(center + Vector3.yAxis * 12, Vector3.yAxis * 0.4, 40, 95, 1, center.Y, SPARK)
+	Burst.sparks(center + Vector3.yAxis * 12, Vector3.yAxis * 0.4, 40, 95, 1, center.Y, cover.colors.spark)
 	Sounds.play(cover.voices.CoverBreak)
 	Shake.hit(center, 0.8, 190)
 end
@@ -238,7 +245,15 @@ local function apply(cover: Cover)
 		end
 	end
 	debris(cover, way, 7, 20)
-	Burst.sparks(cover.center + Vector3.yAxis * 14 + way * Plan.COVER_RADIUS, way, 14, 70, 0.8, cover.center.Y, SPARK)
+	Burst.sparks(
+		cover.center + Vector3.yAxis * 14 + way * cover.radius,
+		way,
+		14,
+		70,
+		0.8,
+		cover.center.Y,
+		cover.colors.spark
+	)
 	cover.flash = 1
 	Sounds.play(cover.voices.CoverHit)
 	for _, side in { -1, 1 } do
@@ -255,11 +270,13 @@ local function update(dt: number)
 			movePiece(plate, dt)
 		end
 		cover.flash = math.max(cover.flash - dt * 3.5, 0)
-		-- The energy inside turns red while it breaks.
+		-- The energy inside changes its colour while it breaks.
 		local tone = math.round((cover.heat + 4 * cover.flash) * 20)
 		if tone ~= cover.painted then
 			cover.painted = tone
-			local color = LIGHT:Lerp(HOT, math.clamp(cover.heat * 1.15, 0, 1)):Lerp(WHITE, 0.8 * cover.flash)
+			local color = cover.colors.light
+				:Lerp(cover.colors.hot, math.clamp(cover.heat * 1.15, 0, 1))
+				:Lerp(WHITE, 0.8 * cover.flash)
 			for _, part in cover.glows do
 				part.Color = Glow.arena(color)
 			end
@@ -298,14 +315,13 @@ local function piece(look: Model, name: string, center: Vector3): Piece
 	}
 end
 
-local function add(model: Model)
-	-- The rules are there at once, the look some seconds later.
-	local look = model:WaitForChild("Look", 300) :: Model?
-	if not look then
-		return
-	end
-	local center = model:GetPivot().Position
-	whole(look)
+-- Brings the cover `model` to life with a copy of the template of its map.
+local function add(model: Model, template: Model, colors: typeof(Themes.City.cover))
+	local look = template:Clone()
+	look.Name = "Look"
+	look:PivotTo(model.WorldPivot)
+	look.Parent = model
+	local center = model.WorldPivot.Position
 	local plates = {}
 	for i = 1, Plan.COVER_PLATES do
 		plates[i] = piece(look, `plate{i}`, center)
@@ -324,6 +340,8 @@ local function add(model: Model)
 	local cover: Cover = {
 		model = model,
 		center = center,
+		radius = model:GetAttribute("Radius") :: number,
+		colors = colors,
 		plates = plates,
 		core = piece(look, "core", center),
 		glows = glows,
@@ -358,11 +376,46 @@ end
 
 function Covers.start()
 	Burst.prepare()
-	CollectionService:GetInstanceAddedSignal(Field.TAG):Connect(add :: any)
-	for _, model in CollectionService:GetTagged(Field.TAG) do
-		task.spawn(add, model :: Model)
-	end
 	RunService.PreRender:Connect(update)
+end
+
+-- The covers of the map that are there now: the rules need them at once, their look comes when the models of the map are here.
+local models: { Model } = {}
+
+-- Takes the covers of the map before away and puts those of `map` into the arena, `at` its frame.
+function Covers.map(map: Maps.Map, at: CFrame)
+	table.clear(all)
+	for _, model in models do
+		model:Destroy()
+	end
+	table.clear(models)
+	for i, spot in map.covers do
+		local model = Instance.new("Model")
+		model.Name = `Cover{i}`
+		model.WorldPivot = at * CFrame.new(spot)
+		model:SetAttribute("Radius", map.radius)
+		model:SetAttribute("Health", 1)
+		model:SetAttribute("Standing", true)
+		-- What a player on foot can't walk through: an upright cylinder, its axis is the X of the part.
+		local solid = Instance.new("Part")
+		solid.Name = "Solid"
+		solid.Anchored, solid.CanTouch, solid.CastShadow = true, false, false
+		solid.Transparency = 1
+		solid.Shape = Enum.PartType.Cylinder
+		solid.Size = Vector3.new(Plan.COVER_HEIGHT, 2 * map.radius, 2 * map.radius)
+		solid.CFrame = model.WorldPivot * CFrame.new(0, Plan.COVER_HEIGHT / 2, 0) * CFrame.Angles(0, 0, math.pi / 2)
+		solid.Parent = model
+		models[i] = model
+		model.Parent = workspace
+		CollectionService:AddTag(model, Field.TAG)
+	end
+end
+
+-- Their look, a copy of `template` for each.
+function Covers.look(id: string, template: Model)
+	for _, model in models do
+		add(model, template, Themes[id].cover)
+	end
 end
 
 return Covers

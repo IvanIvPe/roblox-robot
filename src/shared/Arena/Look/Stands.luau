@@ -133,9 +133,9 @@ end
 local around = Kit.sides()
 
 Stands.items = {
-	{ folder = "Stands", name = "Steps", draw = steps, angles = around },
+	{ folder = "Stands", name = "Steps", draw = steps, angles = around, tinted = true },
 	{ folder = "Stands", name = "StepsLight", draw = lights, angles = around, team = true },
-	{ folder = "Stands", name = "Ramp", draw = ramp, angles = Kit.GATES },
+	{ folder = "Stands", name = "Ramp", draw = ramp, angles = Kit.GATES, tinted = true },
 	{ folder = "Stands", name = "RampLight", draw = rampLight, angles = Kit.GATES, team = true },
 } :: { Kit.Item }
 

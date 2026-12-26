@@ -1,5 +1,6 @@
 --!strict
--- The arena in numbers: the same for the rules, for the models and for Balance, which fights without models.
+-- The arena in numbers: the same for the rules, for the models and for Balance, which fights without models, and the same on
+-- every map (Maps says what stands in it).
 -- Its frame lies in the middle, on top of the floor: the first mech starts on -X, the second on +X, and both look at the
 -- middle. Everything is the same on both sides, or the fight would not be fair.
 
@@ -24,16 +25,7 @@ function Plan.home(side: number, index: number, count: number): CFrame
 	return CFrame.lookAt(v3(side * Plan.HALF, 0, z), v3(0, 0, z))
 end
 
--- Cover: pillars that stop shots until they break. A mech of any size fits between them and past them.
-Plan.COVERS = {
-	v3(0, 0, 38),
-	v3(0, 0, -38),
-	v3(62, 0, 62),
-	v3(-62, 0, -62),
-	v3(62, 0, -62),
-	v3(-62, 0, 62),
-}
-Plan.COVER_RADIUS = 8
+-- Cover: what stops shots until it breaks. A mech of any size fits between them and past them.
 -- Higher than every muzzle and every chest: what flies at a mech behind it, it stops.
 Plan.COVER_HEIGHT = 28
 -- Plates that fall off one by one before it breaks.

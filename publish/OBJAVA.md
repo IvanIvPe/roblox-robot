@@ -27,6 +27,12 @@ Your arm opens plate by plate and turns into a cannon. Shoot from far away, or r
 🌊 Waves – how long can you hold out?
 🥇 Cup – eight robots, one winner
 
+🗺️ FOUR MAPS, or a random one every time
+🌃 City – neon lights at night
+🧊 Ice – covers break fast and grow back fast
+🌋 Lava – thick rocks under a volcano
+🪐 Orbit – open space, little to hide behind
+
 👊 Challenge any player on the server, or meet your friends in a lobby
 🧠 Or fight only the computer: Easy, Normal, Hard and Extreme. Nobody interrupts you
 👀 Watch the fights of others
@@ -80,5 +86,5 @@ Pitanja se menjaju, pa odgovaraj po ovim činjenicama:
 
 ## Šta nije isprobano
 
-- Nove igre (2 vs 2, Waves, Cup) sa više pravih igrača, objavljena igra, pun server, telefon.
+- Nove igre (2 vs 2, Waves, Cup) i nove mape sa više pravih igrača, objavljena igra, pun server, telefon.
 - Zvukovi su birani po nazivu i merenju jačine. Treba da ih posluša čovek.

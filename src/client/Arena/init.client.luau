@@ -10,25 +10,20 @@ local Plan = require(Rules:WaitForChild("Plan"))
 
 local Board = require(script:WaitForChild("Board"))
 local Covers = require(script:WaitForChild("Covers"))
-local Crowd = require(script:WaitForChild("Crowd"))
+local Map = require(script:WaitForChild("Map"))
 local Noise = require(script:WaitForChild("Noise"))
 local Screens = require(script:WaitForChild("Screens"))
 local Story = require(script:WaitForChild("Story"))
 local View = require(script:WaitForChild("View"))
-local whole = require(script:WaitForChild("whole"))
 
 Light.start()
 Noise.start()
 Story.begin()
-task.spawn(Covers.start)
+Covers.start()
 
 local arena = CollectionService:GetTagged(Plan.TAG)[1] or CollectionService:GetInstanceAddedSignal(Plan.TAG):Wait()
-View.start(arena:GetAttribute("At") or arena:GetPivot())
--- The server draws it in the first seconds of the game and puts it here when it is complete.
-local look = arena:WaitForChild("Look", 300)
-if look then
-	whole(look)
-	Crowd.watch(look)
-	Screens.watch(look)
-	Board.watch(look)
-end
+local at = arena:GetAttribute("At") or arena:GetPivot()
+View.start(at)
+local stadium = Map.start(arena, at)
+Screens.watch(stadium)
+Board.watch(stadium)

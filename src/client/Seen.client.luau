@@ -17,7 +17,7 @@ local player = Players.LocalPlayer
 local rooms = ReplicatedStorage:WaitForChild("MechRooms", math.huge)
 
 -- In this order when a room opens: who hears of the state of the fight reads the others.
-local WORDS = { "MechGame", "MechPlace", "MechLevel", "MechTitle", "MechStart", "MechWave" }
+local WORDS = { "MechMap", "MechGame", "MechPlace", "MechLevel", "MechTitle", "MechStart", "MechWave" }
 local STATE = "MechFight"
 
 -- What was connected for this room, and its mechs by the folder of the server.
@@ -56,7 +56,7 @@ local function add(state: Instance)
 	model.Parent = workspace
 end
 
--- The cover `model` stands in the arena for all fights; `state` says how it is in this one.
+-- The cover `model` stands on the map (client/Arena/Covers); `state` says how it is in this fight.
 local function cover(state: Instance, model: any)
 	local function copy(name: string)
 		model:SetAttribute(name, state:GetAttribute(name))
@@ -147,7 +147,7 @@ rooms.ChildRemoved:Connect(function(room)
 		leave()
 	end
 end)
--- Covers that came late.
+-- Covers of another map, or that came late.
 CollectionService:GetInstanceAddedSignal(Field.TAG):Connect(function(model)
 	local covers = current and current:FindFirstChild("Covers")
 	local state = covers and covers:FindFirstChild((string.gsub(model.Name, "Cover", "")))

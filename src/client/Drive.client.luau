@@ -31,6 +31,8 @@ local FARTHEST = 1000
 -- The point the camera turns around: over the head and past the right shoulder, so that the mech does not hide the target.
 local UP, RIGHT = 35, 9
 local ZOOM, NEAREST_ZOOM, FARTHEST_ZOOM = 46, 30, 75
+-- Behind the mech the camera never comes lower than this over the ground.
+local LOWEST = 3
 -- Back on foot.
 local WALK_ZOOM = 14
 -- Degrees up: behind the mech, and in front of it after getting out.
@@ -198,6 +200,14 @@ local function aim(dt: number)
 	if not Helm.choosing then
 		local wider = if GuiService.ReducedMotionEnabled then 0 else WIDER * Helm.rush ^ 2
 		camera.FieldOfView = (if Helm.cockpit then Cabins.VIEW else OUTSIDE_VIEW) + wider
+	end
+
+	-- Roblox's camera looks through walls that nobody sees, and the solid floor is one: who looked up steeply was under it.
+	-- It slides along its own way towards the mech, so the crosshair stays where it is.
+	local low = Helm.root.Position.Y + LOWEST - camera.CFrame.Position.Y
+	local rise = focus.Position.Y - camera.CFrame.Position.Y
+	if not Helm.cockpit and not Helm.choosing and low > 0 and rise > low then
+		camera.CFrame += (focus.Position - camera.CFrame.Position) * (low / rise)
 	end
 
 	local params = RaycastParams.new()

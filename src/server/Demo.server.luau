@@ -8,7 +8,7 @@
 -- Every client reads these attributes of the players: `MechDoing` (as in Hall, or "new": still learns), `MechRobot`,
 -- `MechLobby` (its number) and `MechSeat` there, `MechReady`, `MechWon` (matches in this lobby), `MechAsks` (the user id of
 -- whoever they have challenged) and `MechAsksUntil`, `MechRoom` (the fight they see), `MechLesson` (see Lesson), `MechGame` and
--- `MechGameLevel` (what the lobby plays), `MechCup` (see Cups), and `MechBack`: another number each time a game against the computer has
+-- `MechGameLevel` and `MechGameMap` (what the lobby plays and where), `MechCup` (see Cups), and `MechBack`: another number each time a game against the computer has
 -- ended by itself, then the choice opens again.
 
 local Players = game:GetService("Players")
@@ -25,6 +25,7 @@ local Match = require(script.Parent.Match)
 local Progress = require(script.Parent.Progress)
 local Room = require(script.Parent.Room)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Maps = require(Shared.Arena.Maps)
 local Commands = require(Shared.Demo.Commands)
 local Cabins = require(Shared.Mech.Cabins)
 local Levels = require(Shared.Mech.Levels)
@@ -54,7 +55,7 @@ local commandRemote: RemoteEvent = remote("RemoteEvent", "MechCommand")
 -- What the driver holds: their time, where to walk, what to aim at, the shield. Many times a second, so a lost one does
 -- not matter.
 local helmRemote: UnreliableRemoteEvent = remote("UnreliableRemoteEvent", "MechHelm")
--- A game against the computer: `(robot, enemy or nil, level, mode) -> (ok, what is wrong)`. Only a duel has a chosen enemy.
+-- A game against the computer: `(robot, enemy or nil, level, mode, map) -> (ok, what is wrong)`. Only a duel has a chosen enemy.
 local chooseRemote: RemoteFunction = remote("RemoteFunction", "MechChoose")
 -- Everything about other players: `(wish, robot, player, true/false or a game) -> (ok, what is wrong)`, see `wishes`.
 local hallRemote: RemoteFunction = remote("RemoteFunction", "MechHall")
@@ -90,8 +91,8 @@ end)
 
 local arena = Arena.new(CFrame.fromMatrix(entrance * MIDDLE, entrance:VectorToWorldSpace(-TO_HERO.Unit), Vector3.yAxis))
 
--- One of each robot, for the clients. They are built one after the other: the first two can fight while the rest and the arena are still
--- made.
+-- One of each robot, for the clients. They are built one after the other: the first two can fight while the rest, the arena and then the
+-- other maps are still made.
 local robotsFolder = Instance.new("Folder")
 robotsFolder.Name = Mech.FOLDER
 robotsFolder.Parent = ReplicatedStorage
@@ -102,6 +103,11 @@ task.spawn(function()
 		model.Parent = robotsFolder
 		if i == 2 then
 			arena:draw()
+		end
+	end
+	for _, map in Maps.list do
+		if map ~= Maps.usual then
+			arena:add(map)
 		end
 	end
 end)
@@ -166,6 +172,7 @@ local function write()
 		player:SetAttribute("MechCup", (Cups.of(player)))
 		player:SetAttribute("MechGame", if lobby then lobby.mode else nil)
 		player:SetAttribute("MechGameLevel", if lobby then lobby.level else nil)
+		player:SetAttribute("MechGameMap", if lobby then lobby.map else nil)
 		if not inside[player] then
 			player:SetAttribute("MechLesson", nil)
 		end
@@ -295,17 +302,39 @@ local function team(entries: { Room.Entry }, robots: { string }): { Room.Entry }
 	return entries
 end
 
--- Lets these players play `game`. `second` is only for a duel. `over` hears who has won, nobody for all games that have no winner.
+-- The map `id`, or a random one of those that are built. Never the same random one two times in a row for the same people, `key`.
+local before: { [any]: string } = setmetatable({}, { __mode = "k" }) :: any
+local function mapOf(id: string, key: any): Maps.Map
+	local chosen = Maps.byId[id]
+	if not chosen or not arena.maps:FindFirstChild(id) then
+		local free = {}
+		for _, map in Maps.list do
+			if arena.maps:FindFirstChild(map.id) and map.id ~= before[key] then
+				table.insert(free, map)
+			end
+		end
+		chosen = if #free > 0 then free[math.random(#free)] else Maps.byId[before[key] or Maps.usual.id]
+	end
+	before[key] = chosen.id
+	return chosen
+end
+
+-- Lets these players play `game` on the map `where`. `second` is only for a duel. `over` hears who has won, nobody for all games that
+-- have no winner.
 local function play(
 	game: string,
 	entries: { Room.Entry },
 	level: Levels.Level,
+	where: string,
 	over: ({ Player }) -> (),
 	second: Room.Entry?
 )
 	local alone = #entries == 1
 	if game == "cup" then
-		Cups.start(entries, level, function(winner)
+		local first = entries[1].who
+		Cups.start(entries, level, function()
+			return mapOf(where, first)
+		end, function(winner)
 			over({ winner })
 			write()
 		end)
@@ -317,6 +346,7 @@ local function play(
 		first = entries,
 		second = {},
 		level = level,
+		map = mapOf(where, entries[1].who),
 		limit = if alone then nil else Match.WINS,
 		title = if alone then `Computer: {level.id}` else `First to {Match.WINS} wins`,
 	}
@@ -354,7 +384,7 @@ hall = Hall.new({
 			entries[i] = { who = player, robot = hall.people[player].robot }
 			Progress.chose(player, entries[i].robot)
 		end
-		play(lobby.mode, entries, Levels.byId[lobby.level], function(winners)
+		play(lobby.mode, entries, Levels.byId[lobby.level], lobby.map, function(winners)
 			hall:over(lobby, winners)
 		end)
 	end,
@@ -370,6 +400,7 @@ local function show()
 			first = { { robot = first } },
 			second = { { robot = second } },
 			level = Levels.usual,
+			map = mapOf(Maps.RANDOM, rooms),
 			title = "",
 		}, function() end, SHOW)
 	end
@@ -394,7 +425,8 @@ function chooseRemote.OnServerInvoke(
 	mine: unknown,
 	against: unknown,
 	how: unknown,
-	what: unknown
+	what: unknown,
+	where: unknown
 ): (boolean, string?)
 	if type(mine) ~= "string" or not Robots.byId[mine] then
 		return false, "Unknown robot"
@@ -404,12 +436,18 @@ function chooseRemote.OnServerInvoke(
 		return false, "Unknown level"
 	elseif what ~= nil and (type(what) ~= "string" or not Modes.byId[what]) then
 		return false, "Unknown game"
+	elseif where ~= nil and not Maps.known(where) then
+		return false, "Unknown map"
 	end
-	-- New players learn first.
-	local mode = if type(what) == "string" and not Progress.untaught(player) then what else Modes.usual.id
+	-- New players learn first, always in the same place.
+	local new = Progress.untaught(player)
+	local mode = if type(what) == "string" and not new then what else Modes.usual.id
+	local map = if new then Maps.usual.id elseif where then where :: string else Maps.RANDOM
 	local foe = built(against or randomRobot({ mine }))
 	if not built(mine) or not foe or mode ~= Modes.usual.id and not complete() then
 		return false, "This robot is still being built"
+	elseif map ~= Maps.RANDOM and not arena.maps:FindFirstChild(map) then
+		return false, "This map is still being built"
 	elseif not hall.people[player] or inside[player] or not Cockpit.fit(player) then
 		return false, WALKED
 	elseif hurried(player, "choose", CHOOSE_AGAIN) then
@@ -419,8 +457,8 @@ function chooseRemote.OnServerInvoke(
 	if wrong then
 		return false, wrong
 	end
-	Progress.chose(player, mine, how, mode)
-	play(mode, { { who = player, robot = mine } }, Levels.byId[how], function()
+	Progress.chose(player, mine, how, mode, if new then nil else map)
+	play(mode, { { who = player, robot = mine } }, Levels.byId[how], map, function()
 		-- The run or the cup is over, and the player is still here. Who got out by themselves wants something else.
 		if hall.people[player] and hall:doing(player) == "computer" then
 			hall:finish(player)
@@ -430,14 +468,15 @@ function chooseRemote.OnServerInvoke(
 	return true
 end
 
--- What a lobby plays: `{ mode, level }`.
-local function gameOf(about: unknown): (string?, string?)
+-- What a lobby plays: `{ mode, level, map }`.
+local function gameOf(about: unknown): (string?, string?, string?)
 	if type(about) ~= "table" then
-		return nil, nil
+		return nil, nil, nil
 	end
-	local mode, level = (about :: any)[1], (about :: any)[2]
+	local mode, level, map = (about :: any)[1], (about :: any)[2], (about :: any)[3]
 	return if type(mode) == "string" and Modes.byId[mode] then mode else nil,
-		if type(level) == "string" and Levels.byId[level] then level else nil
+		if type(level) == "string" and Levels.byId[level] then level else nil,
+		if Maps.known(map) then map else nil
 end
 
 type Wish = (player: Player, robot: string, about: unknown) -> string?
@@ -478,16 +517,16 @@ function wishes.cancel(player)
 end
 
 function wishes.open(player, robot, about)
-	local mode, level = gameOf(about)
-	return hall:open(player, robot, mode, level)
+	local mode, level, map = gameOf(about)
+	return hall:open(player, robot, mode, level, map)
 end
 
 function wishes.game(player, _, about)
-	local mode, level = gameOf(about)
-	if not mode or not level then
+	local mode, level, map = gameOf(about)
+	if not mode or not level or not map then
 		return "Unknown game"
 	end
-	return hall:change(player, mode, level)
+	return hall:change(player, mode, level, map)
 end
 
 function wishes.enter(player, robot, about)

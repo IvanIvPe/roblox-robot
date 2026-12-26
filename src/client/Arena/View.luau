@@ -21,7 +21,7 @@ local View = {}
 function View.start(at: CFrame)
 	local floor = at.Position
 
-	local function solid(point: Vector3, covers: { Vector3 }): boolean
+	local function solid(point: Vector3, covers: { { at: Vector3, radius: number } }): boolean
 		local height = point.Y - floor.Y
 		local out = ((point - floor) * FLAT).Magnitude
 		if out > Plan.WALL - AIR and height < math.max(Plan.free(out), Plan.free(Plan.WALL + 6)) then
@@ -29,7 +29,7 @@ function View.start(at: CFrame)
 		end
 		if height < Plan.COVER_HEIGHT + AIR then
 			for _, cover in covers do
-				if ((point - cover) * FLAT).Magnitude < Plan.COVER_RADIUS + AIR then
+				if ((point - cover.at) * FLAT).Magnitude < cover.radius + AIR then
 					return true
 				end
 			end
@@ -51,7 +51,8 @@ function View.start(at: CFrame)
 		local covers = {}
 		for _, model in CollectionService:GetTagged(Field.TAG) do
 			if model:GetAttribute("Standing") then
-				table.insert(covers, (model :: Model):GetPivot().Position)
+				local radius = model:GetAttribute("Radius") :: number
+				table.insert(covers, { at = (model :: Model):GetPivot().Position, radius = radius })
 			end
 		end
 		for far = NEAREST, length, STEP do

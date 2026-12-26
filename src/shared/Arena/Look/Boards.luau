@@ -73,7 +73,7 @@ function Boards.part(at: CFrame, angle: number): Part
 end
 
 Boards.items = {
-	{ folder = "Boards", name = "BoardFrame", draw = frame, angles = Boards.ANGLES },
+	{ folder = "Boards", name = "BoardFrame", draw = frame, angles = Boards.ANGLES, tinted = true },
 	{ folder = "Boards", name = "BoardLight", draw = light, angles = Boards.ANGLES, team = true },
 } :: { Kit.Item }
 

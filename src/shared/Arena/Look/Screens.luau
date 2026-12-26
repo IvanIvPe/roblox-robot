@@ -110,7 +110,7 @@ function Screens.part(at: CFrame, angle: number): Part
 end
 
 Screens.items = {
-	{ folder = "Screens", name = "Frame", draw = frame, angles = Screens.ANGLES },
+	{ folder = "Screens", name = "Frame", draw = frame, angles = Screens.ANGLES, tinted = true },
 	{ folder = "Screens", name = "FrameLight", draw = frameLight, angles = Screens.ANGLES, team = true },
 } :: { Kit.Item }
 

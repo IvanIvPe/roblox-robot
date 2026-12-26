@@ -5,7 +5,9 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Maps = require(Shared:WaitForChild("Arena"):WaitForChild("Maps"))
+local Mech = Shared:WaitForChild("Mech")
 local Modes = require(Mech:WaitForChild("Modes"))
 local Robots = require(Mech:WaitForChild("Robots"))
 local Mine = require(script.Parent:WaitForChild("Mine"))
@@ -63,6 +65,11 @@ end
 -- The game of the lobby that `player` sits in, or the usual one.
 function People.game(player: Player): Modes.Mode
 	return Modes.byId[(player:GetAttribute("MechGame") :: string?) or ""] or Modes.usual
+end
+
+-- The map of that lobby: an id of Maps, or Maps.RANDOM.
+function People.map(player: Player): string
+	return (player:GetAttribute("MechGameMap") :: string?) or Maps.RANDOM
 end
 
 -- Whoever is in the same lobby, by seat; empty without one.

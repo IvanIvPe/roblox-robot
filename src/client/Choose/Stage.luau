@@ -36,9 +36,9 @@ local GATE = 12
 
 -- The camera sees at least this much of the robot's place: height, and width beside the panel.
 local FOV = 42
-local SEEN_HEIGHT, SEEN_WIDTH = 78, 54
+local SEEN_HEIGHT, SEEN_WIDTH = 84, 54
 -- Where the middle of the robot is on the screen, from the top.
-local DOWN = 0.49
+local DOWN = 0.53
 local MIDDLE = 21
 local FARTHEST = 116
 
@@ -72,6 +72,8 @@ type Data = {
 	places: { CFrame },
 	shown: Shown?,
 	warmed: { [string]: boolean },
+	-- How many pieces of the arena lie behind the wall.
+	stored: number,
 	color: Color3,
 	wanted: Color3,
 	flash: number,
@@ -240,6 +242,7 @@ function Stage.new(parent: Instance, at: CFrame): Stage
 			places = places,
 			shown = nil :: Shown?,
 			warmed = {},
+			stored = 0,
 			color = SLEEP,
 			wanted = SLEEP,
 			flash = 0,
@@ -294,6 +297,36 @@ function Stage.warm(self: Stage, robot: Robots.Robot, template: Model)
 		piece.TextureContent = (template :: any).Paints[paint.id].TextureContent
 		piece.CFrame = self.at * CFrame.new((i - 3.5) * 6, 8 + 7 * index, BACK + 12)
 		piece.Parent = self.folder
+	end
+end
+
+-- The meshes of the arena are loaded the same way, a small copy of each different one, or a fight on a map that is new here would stand
+-- still again and again in its first second. One in every frame; yields.
+function Stage.store(self: Stage, model: Instance)
+	-- Chosen before the first wait: the arena may lose pieces while this runs.
+	local known: { [string]: boolean } = {}
+	local parts: { MeshPart } = {}
+	for _, part in model:GetDescendants() do
+		local name = `{(part.Parent :: Instance).Name}/{part.Name}`
+		if part:IsA("MeshPart") and not known[name] then
+			known[name] = true
+			table.insert(parts, part)
+		end
+	end
+	for _, part in parts do
+		local piece = part:Clone()
+		piece:ClearAllChildren()
+		piece.CanCollide, piece.CanTouch, piece.CanQuery = false, false, false
+		piece.CastShadow = false
+		piece.Size *= 4 / math.max(part.Size.X, part.Size.Y, part.Size.Z)
+		piece.CFrame = self.at
+			* CFrame.new((self.stored % 24 - 11.5) * 5, 8 + 5 * math.floor(self.stored / 24), BACK + 60)
+		piece.Parent = self.folder
+		self.stored += 1
+		task.wait()
+		if not self.folder.Parent then
+			return
+		end
 	end
 end
 

@@ -1,5 +1,5 @@
 --!strict
--- The screen where the player chooses a robot, the game (Modes) and whom to play it with: the computer with its robot and level, or real
+-- The screen where the player chooses a robot, the game (Modes), the map (Maps) and whom to play it with: the computer with its robot and level, or real
 -- players, by a challenge or in a lobby (server/Hall). It opens once by itself when the player has arrived, when `Helm.choose` fires,
 -- after a game with players, who are in the lobby then, and after the waves and a cup. While it is open `Helm.choosing` is true, the camera is in the
 -- hangar of Stage and the character stands still. It closes with the X, or when this player drives a mech.
@@ -21,6 +21,7 @@ local Stage = require(script:WaitForChild("Stage"))
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Light = require(Shared:WaitForChild("Arena"):WaitForChild("Light"))
+local Maps = require(Shared:WaitForChild("Arena"):WaitForChild("Maps"))
 local Mech = Shared:WaitForChild("Mech")
 local Helm = require(Mech:WaitForChild("Helm"))
 local Levels = require(Mech:WaitForChild("Levels"))
@@ -79,6 +80,8 @@ local enemy = 0
 local level = table.find(Levels.list, Levels.usual) or 1
 -- The game, in Modes.list.
 local mode = 1
+-- The id of a map, or a random one every time.
+local map = Maps.RANDOM
 -- The player wants to fight a real player, and the one in the list that the keys are on.
 local players = false
 local rival: Player?
@@ -136,14 +139,27 @@ local function hosts(): boolean
 	return People.lobby()[1] == player
 end
 
+-- Where it is played: new players begin in the city.
+local function place(): string
+	return if view() == "lobby" then People.map(player) elseif fresh then Maps.usual.id else map
+end
+
+local function mapBuilt(id: string): boolean
+	return id == Maps.RANDOM or Models.arena[id] ~= nil
+end
+
 local function against()
 	local input = UserInputService.PreferredInput
-	local key = if input == Enum.PreferredInput.KeyboardAndMouse
-		then "[M]"
-		elseif input == Enum.PreferredInput.Gamepad then `[{padKey(Enum.KeyCode.ButtonL3)}]`
-		else ""
 	local may = view() ~= "lobby" or hosts()
-	panel:against(playing(), Robots.list[enemy], Levels.list[level], Mine.save, if may then key else "")
+	local function key(keyboard: string, pad: Enum.KeyCode): string
+		return if not may
+			then ""
+			elseif input == Enum.PreferredInput.KeyboardAndMouse then `[{keyboard}]`
+			elseif input == Enum.PreferredInput.Gamepad then `[{padKey(pad)}]`
+			else ""
+	end
+	panel:against(playing(), Robots.list[enemy], Levels.list[level], Mine.save, key("M", Enum.KeyCode.ButtonL3))
+	panel:where(place(), mapBuilt, key("B", Enum.KeyCode.ButtonR3))
 end
 
 -- Is every robot there that the button FIGHT needs? The computers of the bigger games can be any of them.
@@ -160,9 +176,24 @@ local function complete(): boolean
 end
 
 local function refresh()
-	local ready = complete()
+	local there = mapBuilt(place())
+	local ready = complete() and there
 	local waits = view() == "lobby" and player:GetAttribute("MechReady") == true
-	panel:turn(if busy then "starting" elseif not ready then "building" elseif waits then "waiting" else "ready")
+	panel:turn(
+		if busy then "starting" elseif not ready then "building" elseif waits then "waiting" else "ready",
+		if there or not templates[chosen.id] then nil else `the map {Maps.byId[place()].name}`
+	)
+end
+
+-- Into the back of the hangar with the parts of this map, or of the stadium.
+local function store(id: string)
+	local now = stage
+	if now then
+		now:store(Models.arena[id])
+		if Models.covers[id] then
+			now:store(Models.covers[id])
+		end
+	end
 end
 
 -- The robots are built one after another while the server starts.
@@ -312,6 +343,9 @@ local function saveChanged()
 				mode = i
 			end
 		end
+		if Maps.known(save.Map) then
+			map = save.Map
+		end
 		paint = Points.wearing(save, chosen.id)
 	end
 	present()
@@ -378,6 +412,7 @@ function look()
 		-- It stays like this when the player leaves the lobby.
 		local what = playing()
 		mode = table.find(Modes.list, what) or mode
+		map = place()
 		for i, each in Levels.list do
 			if each.id == player:GetAttribute("MechGameLevel") then
 				level = i
@@ -434,12 +469,35 @@ local function choose(index: number)
 	touched = true
 	Sounds.play(tick)
 	if view() == "lobby" then
-		ask("game", { Modes.list[index].id, Levels.list[level].id })
+		ask("game", { Modes.list[index].id, Levels.list[level].id, place() })
 		return
 	end
 	mode = index
 	look()
 	hints()
+end
+
+-- Another map, in the lobby for everybody in it. Yields.
+local function chooseMap(id: string)
+	if busy or fresh or id == place() then
+		return
+	end
+	touched = true
+	Sounds.play(tick)
+	if view() == "lobby" then
+		ask("game", { playing().id, Levels.list[level].id, id })
+		return
+	end
+	map = id
+	against()
+	refresh()
+end
+
+local function nextMap()
+	-- After the last one the random one again.
+	local index = table.find(Maps.list, Maps.byId[place()]) or 0
+	local new = Maps.list[index + 1]
+	chooseMap(if new then new.id else Maps.RANDOM)
 end
 
 local function changeLevel(way: number)
@@ -451,7 +509,7 @@ local function changeLevel(way: number)
 	if now == "lobby" then
 		if playing().id ~= "duel" then
 			Sounds.play(tick)
-			ask("game", { playing().id, Levels.list[new].id })
+			ask("game", { playing().id, Levels.list[new].id, place() })
 		end
 		return
 	end
@@ -578,7 +636,7 @@ local function leaveLobby()
 end
 
 local function fight()
-	if busy or not Helm.choosing or not complete() then
+	if busy or not Helm.choosing or not complete() or not mapBuilt(place()) then
 		return
 	end
 	local now = view()
@@ -587,7 +645,7 @@ local function fight()
 		Sounds.play(if now == "lobby" then go else picked)
 		wear()
 		if now == "players" then
-			ask("open", { playing().id, Levels.list[level].id })
+			ask("open", { playing().id, Levels.list[level].id, place() })
 		else
 			ask("ready", player:GetAttribute("MechReady") ~= true)
 		end
@@ -606,7 +664,7 @@ local function fight()
 		if not remote then
 			return false, "The server is not ready yet."
 		end
-		return remote:InvokeServer(chosen.id, if foe then foe.id else nil, Levels.list[level].id, what)
+		return remote:InvokeServer(chosen.id, if foe then foe.id else nil, Levels.list[level].id, what, place())
 	end)
 	if mine ~= opening then
 		return
@@ -755,6 +813,9 @@ local function open()
 	for id, template in templates do
 		new:warm(Robots.byId[id], template)
 	end
+	for id in Models.arena do
+		task.spawn(store, id)
+	end
 	-- Not in a paint that was only tried on.
 	take(chosen.id)
 	local save = Mine.save
@@ -811,6 +872,7 @@ panel = Panel.new({
 	mode = function(id)
 		choose(table.find(Modes.list, Modes.byId[id]) or 1)
 	end,
+	map = chooseMap,
 	rival = press,
 	leave = leaveLobby,
 	fight = fight,
@@ -820,6 +882,11 @@ for id in templates do
 	built(id)
 end
 Models.arrived.Event:Connect(built)
+Models.arenaArrived.Event:Connect(function(id)
+	task.spawn(store, id)
+	against()
+	refresh()
+end)
 
 local Key = Enum.KeyCode
 action("Before", { Key.A, Key.Left, Key.ButtonL1 }, function()
@@ -857,6 +924,7 @@ end)
 action("Game", { Key.M, Key.ButtonL3 }, function()
 	choose((table.find(Modes.list, playing()) or 1) % #Modes.list + 1)
 end)
+action("Map", { Key.B, Key.ButtonR3 }, nextMap)
 action("Paint", { Key.F, Key.ButtonY }, nextPaint)
 action("Unlock", { Key.R, Key.ButtonR2 }, unlock)
 action("Fight", { Key.Return, Key.KeypadEnter, Key.ButtonX }, fight)

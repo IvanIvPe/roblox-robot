@@ -1,14 +1,16 @@
 --!strict
 -- What lies over the hangar: four cards at the bottom left, one plate on the right with the big button and an X, above the
--- cards the paints of the robot (Colors), and at the top whom to fight, the computer or real players, with the game (Modes) below. For the
--- computer the plate shows the robot, the enemy and the level, for players the list or the lobby (Rivals). It only draws and says what
+-- cards the paints of the robot (Colors), and at the top whom to fight, the computer or real players, with the game (Modes) and the map
+-- (Maps) below. For the computer the plate shows the robot, the enemy and the level, for players the list or the lobby (Rivals). It only draws and says what
 -- was pressed; init.client decides what happens.
 -- Everything is measured for a small phone in landscape; one number makes it larger on a big screen.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Maps = require(Shared:WaitForChild("Arena"):WaitForChild("Maps"))
+local Mech = Shared:WaitForChild("Mech")
 local Levels = require(Mech:WaitForChild("Levels"))
 local Modes = require(Mech:WaitForChild("Modes"))
 local Points = require(Mech:WaitForChild("Points"))
@@ -43,9 +45,12 @@ local RISE = 6
 -- The cards with that, and with the line of help above them.
 local HELP = 22
 local SHELF = CARD_HEIGHT + RISE + HELP
-local TAB_WIDTH, TAB_HEIGHT = 138, 32
--- The games below them.
-local CHIP_HEIGHT = 26
+local TAB_WIDTH, TAB_HEIGHT = 138, 30
+-- The games below them, then the maps, and one line of words.
+local CHIP_HEIGHT, CHIP_GAP = 24, 5
+local GAMES_AT = TAB_HEIGHT + CHIP_GAP
+local MAPS_AT = GAMES_AT + CHIP_HEIGHT + CHIP_GAP
+local WORDS_AT = MAPS_AT + CHIP_HEIGHT + 3
 local QUICK = TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
 type Card = { button: TextButton, line: UIStroke, label: TextLabel, shade: Frame, x: number, word: string }
@@ -57,9 +62,10 @@ export type Events = {
 	-- The next enemy, and the next level of the computer.
 	enemy: () -> (),
 	level: () -> (),
-	-- Whom to fight, which game, a press on another player, and out of the lobby.
+	-- Whom to fight, which game, on which map, a press on another player, and out of the lobby.
 	tab: (players: boolean) -> (),
 	mode: (id: string) -> (),
+	map: (id: string) -> (),
 	rival: (row: People.Row) -> (),
 	leave: () -> (),
 	fight: () -> (),
@@ -97,7 +103,13 @@ type Data = {
 	tabs: Frame,
 	tabButtons: { [View]: Tab },
 	chips: { [string]: Tab },
-	modeText: TextLabel,
+	places: { [string]: Tab },
+	-- Beside the games and the maps: the key that brings the next one.
+	modeKey: TextLabel,
+	mapKey: TextLabel,
+	-- About the game or the map, whatever was changed last, and what that was.
+	words: TextLabel,
+	told: { mode: string, map: string },
 	view: View,
 	-- For the first visit: only the robots and the big button, and what to do in big words.
 	simple: boolean,
@@ -260,7 +272,7 @@ function Panel.new(events: Events): Panel
 
 	-- Whom to fight, at the top in the middle of the free part of the screen.
 	local across = 2 * TAB_WIDTH + GAP
-	local tabs = frame(gui, 0, 0, across, TAB_HEIGHT + GAP + CHIP_HEIGHT + 18)
+	local tabs = frame(gui, 0, 0, across, WORDS_AT + 16)
 	tabs.Name = "Tabs"
 	tabs.AnchorPoint = Vector2.new(0.5, 0)
 	local tabScale = Instance.new("UIScale")
@@ -288,16 +300,49 @@ function Panel.new(events: Events): Panel
 	local chips: { [string]: Tab } = {}
 	local chip = (across - (#Modes.list - 1) * GAP) / #Modes.list
 	for i, mode in Modes.list do
-		local new = tab((i - 1) * (chip + GAP), TAB_HEIGHT + GAP, chip, CHIP_HEIGHT, 13, mode.id, mode.name)
+		local new = tab((i - 1) * (chip + GAP), GAMES_AT, chip, CHIP_HEIGHT, 13, mode.id, mode.name)
 		new.button.Activated:Connect(function()
 			events.mode(mode.id)
 		end)
 		chips[mode.id] = new
 	end
-	local modeText = text(tabs, 14, BLACK, SNOW)
-	modeText.Name = "ModeText"
-	modeText.TextXAlignment = Enum.TextXAlignment.Center
-	put(modeText, 0, TAB_HEIGHT + GAP + CHIP_HEIGHT + 3, across, 16)
+	-- A map has the colours of its sky and its ground, the random one those of all skies.
+	local places: { [string]: Tab } = {}
+	local wide = (across - #Maps.list * GAP) / (#Maps.list + 1)
+	for i = 0, #Maps.list do
+		local map = Maps.list[i]
+		local id = if map then map.id else Maps.RANDOM
+		local new = tab(i * (wide + GAP), MAPS_AT, wide, CHIP_HEIGHT, 11, id, if map then map.name else "RANDOM")
+		new.button.BackgroundTransparency = 0
+		local paint = Instance.new("UIGradient")
+		if map then
+			paint.Rotation = 90
+			paint.Color = ColorSequence.new(map.sky, map.ground)
+		else
+			local colors = {}
+			for k, each in Maps.list do
+				colors[k] = ColorSequenceKeypoint.new((k - 1) / (#Maps.list - 1), each.sky)
+			end
+			paint.Color = ColorSequence.new(colors)
+		end
+		paint.Parent = new.button
+		new.button.Activated:Connect(function()
+			events.map(id)
+		end)
+		places[id] = new
+	end
+	local words = text(tabs, 14, BLACK, SNOW)
+	words.Name = "Words"
+	words.TextXAlignment = Enum.TextXAlignment.Center
+	put(words, 0, WORDS_AT, across, 16)
+	local function keyBeside(y: number): TextLabel
+		local label = text(tabs, 13, BLACK, MIST)
+		label.TextXAlignment = Enum.TextXAlignment.Right
+		put(label, -46, y, 40, CHIP_HEIGHT)
+		return label
+	end
+	local modeKey, mapKey = keyBeside(GAMES_AT), keyBeside(MAPS_AT)
+	modeKey.Name, mapKey.Name = "ModeKey", "MapKey"
 
 	local fight = button(plate, PAD, tall - PAD - TOUCH + 3, inner, TOUCH, SNOW)
 	fight.Name = "Fight"
@@ -408,7 +453,11 @@ function Panel.new(events: Events): Panel
 			tabs = tabs,
 			tabButtons = tabButtons,
 			chips = chips,
-			modeText = modeText,
+			places = places,
+			modeKey = modeKey,
+			mapKey = mapKey,
+			words = words,
+			told = { mode = "", map = "" },
 			view = "computer" :: View,
 			simple = false,
 			heading = heading,
@@ -540,7 +589,11 @@ function Panel.against(
 	for id, chip in self.chips do
 		light(self, chip, id == mode.id)
 	end
-	self.modeText.Text = if key ~= "" then `{mode.text}  {key}` else mode.text
+	self.modeKey.Text = key
+	if self.told.mode ~= mode.id then
+		self.told.mode = mode.id
+		self.words.Text = mode.text
+	end
 	local word, value, color =
 		"ENEMY", if robot then string.upper(robot.id) else "RANDOM", if robot then robot.bar else SNOW
 	if mode.id == "teams" then
@@ -557,6 +610,28 @@ function Panel.against(
 	self.levelButton.AutoButtonColor = mode.levels
 end
 
+-- The chosen map. `built` says which ones can be played on now, `key` brings the next one.
+function Panel.where(self: Panel, id: string, built: (id: string) -> boolean, key: string)
+	for each, place in self.places do
+		local on = each == id
+		-- The gradient is multiplied with this.
+		place.button.BackgroundColor3 = Color3.new(1, 1, 1)
+			:Lerp(INK, if on then 0 elseif built(each) then 0.36 else 0.82)
+		place.line.Color = if on then SNOW else EMPTY
+		place.line.Thickness = if on then 3 else 2
+		place.label.TextColor3 = if on then SNOW else MIST
+	end
+	self.mapKey.Text = key
+	if self.told.map ~= id then
+		-- The first time the words are about the game.
+		if self.told.map ~= "" then
+			local map = Maps.byId[id]
+			self.words.Text = if map then map.text else "Another map every time"
+		end
+		self.told.map = id
+	end
+end
+
 -- What the plate is about, and what the big button says (`call`).
 function Panel.turnTo(self: Panel, view: View, call: string)
 	self.view, self.call = view, call
@@ -566,8 +641,8 @@ function Panel.turnTo(self: Panel, view: View, call: string)
 	end
 end
 
--- What the big button can do now.
-function Panel.turn(self: Panel, state: State)
+-- What the big button can do now. `thing` is what is still being built, the chosen robot or a map.
+function Panel.turn(self: Panel, state: State, thing: string?)
 	self.state = state
 	local on = state == "ready"
 	self.fight.BackgroundColor3 = if on then self.chosen.bar else NAVY
@@ -580,7 +655,7 @@ function Panel.turn(self: Panel, state: State)
 	self.fightText.TextSize = if #self.fightText.Text < 8 then 25 elseif #self.fightText.Text < 11 then 18 else 15
 	self.key.Visible = on
 	self.building.Visible = state == "building"
-	self.building.Text = `Building {self.chosen.name}...`
+	self.building.Text = `Building {thing or self.chosen.name}...`
 end
 
 -- What to press: `key` is on the big button, `help` in the line above the cards.

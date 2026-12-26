@@ -4,6 +4,7 @@
 -- With these numbers a computer on Normal survives about 5 waves, on Hard and Extreme 9 (`Balance(50, "Normal", 1)`).
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Field = require(Shared.Mech.Field)
 local Levels = require(Shared.Mech.Levels)
 local Robots = require(Shared.Mech.Robots)
 
@@ -50,17 +51,27 @@ function Waves.foes(wave: number, players: number): { Foe }
 	return foes
 end
 
--- `count` places for them: on a circle of `radius` around the middle, as far as possible from everybody in `taken`. Flat.
-function Waves.places(center: Vector3, radius: number, taken: { Vector3 }, count: number): { Vector3 }
+-- They come in this far from the middle, and need so much room beside a cover.
+Waves.EDGE = 98
+Waves.ROOM = 13
+
+-- `count` places for them: at the edge of the field, not in a cover, and as far as possible from everybody in `taken`. Flat.
+function Waves.places(field: Field.Field, taken: { Vector3 }, count: number): { Vector3 }
+	local center = field.center
 	local places = {}
 	local all = table.clone(taken)
 	for _ = 1, count do
 		local best, farthest = center, -1
 		for i = 0, 15 do
-			-- Between the covers in the corners of the arena.
 			local angle = (i + 0.5) * math.pi / 8
-			local spot = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * radius
+			local spot = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * Waves.EDGE
 			local nearest = math.huge
+			for _, cover in field.covers do
+				-- Also where one is broken: it may come up again.
+				if ((cover.position - spot) * Vector3.new(1, 0, 1)).Magnitude < cover.radius + Waves.ROOM then
+					nearest = -1
+				end
+			end
 			for _, other in all do
 				nearest = math.min(nearest, ((other - spot) * Vector3.new(1, 0, 1)).Magnitude)
 			end

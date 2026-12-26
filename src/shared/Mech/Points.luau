@@ -26,6 +26,7 @@ export type Save = {
 	Robot: string,
 	Level: string,
 	Mode: string,
+	Map: string,
 	-- Has done or skipped the training.
 	Taught: boolean,
 	-- Drives with the view from inside the head.

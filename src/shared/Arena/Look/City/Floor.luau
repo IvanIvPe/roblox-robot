@@ -1,10 +1,11 @@
 --!strict
--- The floor: dark steel panels with grooves, thin rings of light, the emblem in the middle and a start pad for each robot.
+-- The floor of the city: dark steel panels with grooves, thin rings of light and the emblem in the middle.
 -- Calm on purpose: robots, shots and the danger rings on it must stand out.
 
-local Kit = require(script.Parent.Kit)
-local Shape = require(script.Parent.Parent.Parent.Mech.Shape)
-local Plan = require(script.Parent.Parent.Plan)
+local Look = script.Parent.Parent
+local Kit = require(Look.Kit)
+local Shape = require(Look.Parent.Parent.Mech.Shape)
+local Plan = require(Look.Parent.Plan)
 
 local rgb, v3 = Color3.fromRGB, Vector3.new
 local UP = Vector3.yAxis
@@ -186,46 +187,6 @@ local function arrows(shape: Shape.Shape)
 	end
 end
 
-local PAD = 15
-
-local function hexagon(radius: number, y: number): { Vector3 }
-	local points = {}
-	for i = 0, 6 do
-		table.insert(points, at(60 * i, radius, 0, y) + v3(0, 0, Plan.HALF))
-	end
-	return points
-end
-
--- Where a robot starts, with the lane that leads to it from its gate.
-local function pad(shape: Shape.Shape)
-	Kit.ribbon(shape, hexagon(PAD + 0.5, -0.1), hexagon(PAD, 0.1), UP, EDGE)
-	Kit.ribbon(shape, hexagon(PAD, 0.1), hexagon(PAD - 1.6, 0.1), UP, Kit.PLATE)
-	Kit.ribbon(shape, hexagon(PAD - 2.1, 0.1), hexagon(6.5, 0.1), UP, TONES[3])
-	Kit.ribbon(shape, hexagon(6.5, 0.1), hexagon(0.01, 0.1), UP, TONES[1])
-	for _, side in { -1, 1 } do
-		local x = side * 12
-		Kit.line(shape, v3(x, 0.06, Plan.HALF + 17), v3(x, 0.06, Plan.WALL + 1), 2, UP, Kit.DEEP)
-	end
-end
-
-local function padLight(shape: Shape.Shape)
-	arrows(shape)
-	Kit.ribbon(shape, hexagon(PAD - 1.6, 0.08), hexagon(PAD - 2.1, 0.08), UP, nil, true)
-	for _, side in { -1, 1 } do
-		local x = side * 12
-		Kit.line(shape, v3(x, 0.1, Plan.HALF + 17.4), v3(x, 0.1, Plan.WALL + 1), 0.4, UP)
-		for i = 0, 2 do
-			local z = Plan.HALF + 27 + i * 14
-			Kit.face(shape, {
-				v3(0, 0.08, z),
-				v3(0, 0.08, z + 1.3),
-				v3(side * 4.5, 0.08, z + 4.3),
-				v3(side * 4.5, 0.08, z + 3),
-			}, UP, nil, true)
-		end
-	end
-end
-
 local wedges = {}
 for i = 0, 360 / WEDGE - 1 do
 	table.insert(wedges, i * WEDGE)
@@ -235,6 +196,5 @@ return {
 	{ folder = "Floor", name = "Wedge", draw = wedge, angles = wedges, light = rgb(60, 86, 142) },
 	{ folder = "Floor", name = "Emblem", draw = emblem, angles = { 90 } },
 	{ folder = "Floor", name = "Bolt", draw = boltLight, angles = { 90 }, light = rgb(78, 108, 168) },
-	{ folder = "Floor", name = "Pad", draw = pad, angles = Kit.GATES },
-	{ folder = "Floor", name = "PadLight", draw = padLight, angles = Kit.GATES, team = true },
+	{ folder = "Floor", name = "Arrows", draw = arrows, angles = Kit.GATES, team = true },
 } :: { Kit.Item }

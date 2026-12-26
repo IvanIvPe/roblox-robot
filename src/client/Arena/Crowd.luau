@@ -18,6 +18,8 @@ Crowd.mood = { [-1] = 0, [1] = 0 } :: { [number]: number }
 
 type Fan = { part: BasePart, rest: CFrame, side: number, angle: number, group: number, still: boolean }
 type Lamp = { part: BasePart, side: number, angle: number, shown: number }
+-- Where each group of people belongs: they may be in the air when the map changes.
+local places: { [BasePart]: CFrame } = {}
 
 local WHITE, DARK = Color3.new(1, 1, 1), Color3.fromRGB(24, 28, 44)
 local MOST = 1.5
@@ -166,9 +168,12 @@ Story.on(function(kind, side, amount)
 	end
 end)
 
--- Takes over the parts of the finished arena.
-function Crowd.watch(look: Instance)
-	for _, part in look:GetDescendants() do
+-- Takes over all parts that are in the arena now: again after every change of the map.
+local running = false
+function Crowd.watch(arena: Instance)
+	table.clear(fans)
+	table.clear(lamps)
+	for _, part in arena:GetDescendants() do
 		local side = part:GetAttribute("Team") :: number?
 		if not part:IsA("BasePart") or not side then
 			continue
@@ -176,13 +181,14 @@ function Crowd.watch(look: Instance)
 		local angle = part:GetAttribute("Angle") :: number
 		local group = part:GetAttribute("Fans") :: number?
 		if group then
+			places[part] = places[part] or part.CFrame
 			table.insert(fans, {
 				part = part,
-				rest = part.CFrame,
+				rest = places[part],
 				side = side,
 				angle = angle,
 				group = group,
-				still = true,
+				still = false,
 			})
 		else
 			table.insert(lamps, { part = part, side = side, angle = angle, shown = -1 })
@@ -190,7 +196,10 @@ function Crowd.watch(look: Instance)
 	end
 	paint(-1)
 	paint(1)
-	RunService.PreRender:Connect(update)
+	if not running then
+		running = true
+		RunService.PreRender:Connect(update)
+	end
 end
 
 return Crowd

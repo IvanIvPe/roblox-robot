@@ -1,11 +1,17 @@
 --!strict
--- Plays through the rules of Hall, Match, Cup and Waves with names instead of players. From the command bar in Edit; every line must
+-- Plays through the rules of Hall, Match, Cup, Waves and the maps with names instead of players. From the command bar in Edit; every line must
 -- say PASS: `print(require(game.ServerScriptService.MechServer:Clone().HallCheck)())`
 
 local Cup = require(script.Parent.Cup)
 local Hall = require(script.Parent.Hall)
 local Match = require(script.Parent.Match)
+local Ring = require(script.Parent.Ring)
 local Waves = require(script.Parent.Waves)
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Maps = require(Shared.Arena.Maps)
+local Plan = require(Shared.Arena.Plan)
+local Fight = require(Shared.Mech.Fight)
+local Robots = require(Shared.Mech.Robots)
 
 return function(): string
 	local lines = {}
@@ -174,15 +180,15 @@ return function(): string
 
 	-- Other games in a lobby.
 	hall = fresh()
-	hall:open("Ana", "Volt", "teams", "Hard")
+	hall:open("Ana", "Volt", "teams", "Hard", "Ice")
 	check("a lobby for a game", fights[1] == nil and (hall.people.Ana.lobby :: Hall.Lobby).mode, "teams")
 	hall:enter("Ivo", "Ana", "Magma")
 	check("three can be in it", hall:enter("Eva", "Ana", "Frost"), nil)
 	check("  the second one hears it too", notes.Ivo, "Eva is in your lobby.")
-	check("only the first one chooses the game", hall:change("Ivo", "cup", "Easy"), "Ana chooses the game.")
-	check("too many for a duel", hall:change("Ana", "duel", "Easy"), "Only 2 players can play this.")
+	check("only the first one chooses the game", hall:change("Ivo", "cup", "Easy", "Lava"), "Ana chooses the game.")
+	check("too many for a duel", hall:change("Ana", "duel", "Easy", "Lava"), "Only 2 players can play this.")
 	hall:ready("Ivo", "Magma", true)
-	check("another game", hall:change("Ana", "cup", "Easy"), nil)
+	check("another game", hall:change("Ana", "cup", "Easy", "Lava"), nil)
 	check("  then all press again", hall.people.Ivo.ready, false)
 	hall:enter("Leo", "Ivo", "Frost")
 	for _, name in { "Ana", "Ivo", "Eva" } do
@@ -192,6 +198,7 @@ return function(): string
 	hall:ready("Leo", "Volt", true)
 	check("all have", #fights, 1)
 	check("  the level", fights[1].level, "Easy")
+	check("  the map", fights[1].map, "Lava")
 	hall:join("Mia", "Frost")
 	check("nobody comes into a cup", hall:enter("Mia", "Ana", "Frost"), "They are playing now. Try again later.")
 	hall:quit("Leo")
@@ -199,8 +206,13 @@ return function(): string
 	check("the winner", fights[1].won.Ivo, 1)
 	check("  who has left does not count", fights[1].won.Leo, nil)
 	hall:quit("Eva")
-	check("back to a duel", hall:change("Ana", "duel", "Normal"), nil)
-	check("  not from outside", hall:change("Eva", "duel", "Normal"), "This lobby is closed.")
+	check("back to a duel", hall:change("Ana", "duel", "Normal", "Lava"), nil)
+	check("  not from outside", hall:change("Eva", "duel", "Normal", "Lava"), "This lobby is closed.")
+	hall:ready("Ivo", "Magma", true)
+	hall:over(fights[1], { "Ivo" })
+	check("another map", hall:change("Ana", "duel", "Normal", "Ice"), nil)
+	check("  then all press again", hall.people.Ivo.ready, false)
+	check("  and what was won stays", (hall.people.Ana.lobby :: Hall.Lobby).won.Ivo, 1)
 
 	-- The cup. `luck`: which of two computers wins.
 	local function entrants(...: string): { Cup.Entrant }
@@ -260,15 +272,51 @@ return function(): string
 	cup:leave("e")
 	check("  both have left: nobody fights", #cup:due(first), 3)
 
+	-- The maps: the same after half a turn, and room for every mech where it starts, between two covers and at the edge.
+	local thick = 0
+	for _, robot in Robots.list do
+		thick = math.max(thick, Fight.thick(robot))
+	end
+	for _, map in Maps.list do
+		local odd, start, gap, edge = 0, math.huge, math.huge, math.huge
+		for i, spot in map.covers do
+			local twin = false
+			for k, other in map.covers do
+				twin = twin or (spot + other).Magnitude < 0.01
+				if k ~= i then
+					gap = math.min(gap, (spot - other).Magnitude - 2 * map.radius)
+				end
+			end
+			odd += if twin then 0 else 1
+			for _, side in { -1, 1 } do
+				for _, count in { 1, 2 } do
+					for index = 1, count do
+						local home = Plan.home(side, index, count).Position
+						start = math.min(start, (home - spot).Magnitude - map.radius - thick)
+					end
+				end
+			end
+			edge = math.min(edge, Plan.RADIUS - spot.Magnitude - map.radius - thick)
+		end
+		check(`{map.id}: the same for both sides`, odd, 0)
+		check("  nobody starts in a cover", start > 5, true)
+		check("  a mech fits between two covers", gap > 2 * thick, true)
+		check("  and between a cover and the edge", edge > 0, true)
+	end
+
 	-- The waves.
 	local center = Vector3.new(10, 5, -20)
-	local most, golden, near = 0, 0, math.huge
+	local most, golden, near, clear = 0, 0, math.huge, math.huge
 	for wave = 1, 40 do
 		local foes = Waves.foes(wave, 1 + wave % 2)
 		most = math.max(most, #foes)
 		golden += if foes[1].gold == Waves.boss(wave) then 1 else 0
 		local taken = { center + Vector3.new(-60, 0, 0) }
-		for _, spot in Waves.places(center, 98, taken, #foes) do
+		local field = Ring.new(CFrame.new(center), Maps.list[wave % #Maps.list + 1]).field
+		for _, spot in Waves.places(field, taken, #foes) do
+			for _, cover in field.covers do
+				clear = math.min(clear, (spot - cover.position).Magnitude - cover.radius - thick)
+			end
 			for _, other in taken do
 				near = math.min(near, (spot - other).Magnitude)
 			end
@@ -278,6 +326,7 @@ return function(): string
 	check("never more than three", most, 3)
 	check("every fifth one is a golden boss", golden, 40)
 	check("nobody stands in somebody else", near > 40, true)
+	check("  or in a cover", clear > 0, true)
 	check("two players get one more", #Waves.foes(1, 2), 2)
 	check("later they take more", Waves.foes(11, 1)[1].most > Waves.foes(1, 1)[1].most, true)
 

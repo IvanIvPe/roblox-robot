@@ -1,7 +1,7 @@
 # Fighting mechs: where everything is
 
 Four big mechs made completely by code: no uploaded meshes, no Store models. A player chooses one and fights the computer, or another
-player by a challenge or in a lobby, in a hi-tech arena with an audience and covers that break. There are four games: duel, two against two, waves and a cup.
+player by a challenge or in a lobby, in a hi-tech arena with an audience and covers that break. There are four games (duel, two against two, waves and a cup) and four maps (city, ice, lava, orbit).
 Every group has its own fight, nobody waits in a line, and every fight can be watched. Fights give points, points unlock paints for the robots, and a board on the wall shows the best players.
 Read this before searching the code.
 
@@ -38,9 +38,11 @@ Read this before searching the code.
 | `src/shared/Mech/Sounds.luau` | All sounds in one list: id, start, volume, speed; the listener with the limiter |
 | `src/shared/Mech/Shake.luau` | Client: camera shake; off when the player has reduced motion switched on |
 | `src/shared/Mech/Templates.luau` | Small meshes made once on the server: core and bolt of the shot, lumps, ring |
-| `src/shared/Arena/Plan.luau` | **The arena in numbers**: size, starts, places and size of the covers. Rules, models and Balance all read it |
-| `src/shared/Arena/Look/` | What the arena looks like, one file for each part of it: `build`, `cover`. `Boards` are the two leaderboards |
-| `src/shared/Arena/Light.luau` | Client: the evening in the arena, daylight in the hangar |
+| `src/shared/Arena/Maps.luau` | **The four maps in numbers**: name, where the covers stand, how much they take, when they come back. Rules, models, the choice screen and Balance all read it |
+| `src/shared/Arena/Plan.luau` | What is the same on every map: size, starts, height of the covers |
+| `src/shared/Arena/Themes.luau` | **How every map feels**: light, haze, bloom, colours of the steel, weather, which stands are missing. Only numbers and colours |
+| `src/shared/Arena/Look/` | What the arena looks like. `init`: `Look.stadium` (the same on every map: gates, stands, screens, `Boards`) and `Look.map(id)`. A map is `City/`, `Ice`, `Lava` or `Orbit`; what they share is in `Kit`, `Slabs` (a floor of broken plates), `Rail`, `Sky`, `Cover`, `Pads`, `Signs` |
+| `src/shared/Arena/Light.luau` | Client: the light of a map (from `Themes`), daylight in the hangar |
 | `src/shared/Mech/Modes.luau` | **The four games**: id, name, how many seats a lobby has. More in the chapter "The games" |
 | `src/shared/Mech/Lessons.luau` | **The training in words**: its steps, and which buttons are there at each |
 | `src/shared/Demo/` | `Commands` (the buttons), `Check` (measures the motion), `Preview` (frozen copies in a row, in Edit) |
@@ -51,7 +53,7 @@ Read this before searching the code.
 | `src/server/Waves.luau` | **What attacks in the waves**: how many, which level, how much health. Pure numbers |
 | `src/server/Cup.luau` | The rules of the cup: who meets whom, who is out, who wins. Pure rules |
 | `src/server/Cups.luau` | Runs the cups: opens their fights one stage after another, writes the board into `ReplicatedStorage.MechCups` |
-| `src/server/HallCheck.luau` | Plays the rules of `Hall`, `Match`, `Cup` and `Waves` with names; the last line must be `PASS: all 116` |
+| `src/server/HallCheck.luau` | Plays the rules of `Hall`, `Match`, `Cup` and `Waves` with names; also the maps: the same for both sides, free starts, room between covers. The last line must be `PASS: all 137` |
 | `src/server/Progress.luau` | **Loads, changes and saves what players have reached.** The only one that touches a save; `MechPaint` buys and wears |
 | `src/shared/Mech/Cabins.luau` | The cabins for the view from inside the head: a window and colours for each robot, the desk, a stick, a crack. Made once on the server |
 | `src/server/Save.luau` | The shape of a save, and its repair when it is loaded |
@@ -61,7 +63,7 @@ Read this before searching the code.
 | `src/server/Funnel.luau` | How far new players get, for the charts of Roblox. Only in a published game |
 | `src/server/StoreCheck.luau` | Writes a save into the real data store of the tests, reads it back, deletes it |
 | `src/server/Packages/ProfileStore.luau` | A library, not ours (`licenses/`): one session for each player, autosave. Don't change it, StyLua and Selene leave it out |
-| `src/server/Arena.luau` | Puts the arena into the place: invisible walls, floor and covers at once, the look some seconds later |
+| `src/server/Arena.luau` | Puts the arena into the place: invisible walls and a plain floor at once, the stadium and the city some seconds later, the other maps after the robots into `ReplicatedStorage.MechMaps` |
 | `src/server/Ring.luau` | The covers in a fight: health, breaking, coming back. No instances, so Balance has them too |
 | `src/server/Fighter.luau` | One mech on the server: weapons, power, shield, health, what hits left behind. Whoever commands it only writes wishes into it |
 | `src/server/Brain.luau` | The computer in a mech. It uses the same wishes as a driver; how good it is comes from `Levels` |
@@ -79,7 +81,7 @@ Read this before searching the code.
 | `src/client/Models.luau` | The four robots of the server, once they have arrived completely |
 | `src/client/Mine.luau` | The own save as the server said it last, for everything on the screen that needs it |
 | `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Buttons` (buttons, keys, gamepad), `Keys` (what the keys are called), `Lesson` (the training on the screen, and the way to the first paint), `Drive` (camera, crosshair and the wishes of the driver), `Watch` (the camera of a player who watches), `Letters` (text whose letters shake), `Cabin` (the view from inside: puts the cabin in front of the camera; `Displays` the three screens, `Clear` hides own pieces in front of the crosshair) |
-| `src/client/Arena/` | The arena comes alive: `Story` (tells the others what happens in the fight), `Covers` (plates fly off), `Crowd` (audience and lights), `Screens`, `Board` (what the leaderboards show), `Noise` (the audience and the horn), `View` (the camera of a player on foot stays inside) |
+| `src/client/Arena/` | The arena comes alive: `Map` (puts the map of the fight one sees into the world), `Weather` (snow, embers), `Story` (tells the others what happens in the fight), `Covers` (makes the covers of the map; plates fly off), `Crowd` (audience and lights), `Screens`, `Board` (what the leaderboards show), `Noise` (the audience and the horn), `View` (the camera of a player on foot stays inside) |
 | `publish/` | For the page of the game: icon, thumbnails, and `OBJAVA.md` with name, description, the owner's steps. The film is `captures/promo-video.mp4` (not in git) |
 
 ## How it works
@@ -172,13 +174,13 @@ hangar use clones, so choosing a robot takes no time.
 - Whoever leaves, dies, disconnects or presses nothing for 40 s (`AWAY`) in the middle of a match has lost it and is out of the lobby; the other one goes back to it.
 - Between players the first with 3 won rounds wins the match (`WINS` in `Match`, owner, 2026-12-25). Against the computer the rounds go on until the player leaves; in a cup the first with 2.
 - A new player can't be challenged and sees only the computer until the training is over.
-- **There is one arena for all fights.** On the server a fight is a folder in `ReplicatedStorage.MechRooms`: attributes `MechGame` (the id of the game, `show` for the two computers), `MechPlace` (`alone` or `inside`, with others),
+- **There is one circle for all fights**, each on its own map. On the server a fight is a folder in `ReplicatedStorage.MechRooms`: attributes `MechGame` (the id of the game, `show` for the two computers), `MechMap`, `MechPlace` (`alone` or `inside`, with others),
   `MechFight`, `MechTitle`, `MechStart`, `MechLevel`, `MechWave`, a child `Mech` with the attributes of a mech for everyone who fights, and `Covers`. No model of a robot is in the world on the server.
   The attribute `MechRoom` of a player says which one their client shows. `Seen` copies it to the places where the other client scripts look:
   local models with the tag `Mech`, the attributes of `ReplicatedStorage`, the covers. So those scripts know nothing about rooms.
 - Shots and blows come over one RemoteEvent, `MechTell`, only to who sees that room; `Seen` fires them into the BindableEvents `Shot` and `Act` of the local model.
 - The room `show` is two computers. Everybody on foot or in the hangar who watches nobody sees it; without anybody it stands still.
-- `MechHall(wish, robot, about)` is the RemoteFunction for everything about players: `challenge`, `accept`, `decline`, `cancel`, `open` (with `{game, level}`), `game` (another one,
+- `MechHall(wish, robot, about)` is the RemoteFunction for everything about players: `challenge`, `accept`, `decline`, `cancel`, `open` (with `{game, level, map}`), `game` (the same three again,
   for the host), `enter`, `quit` (also out of a cup between two fights), `ready`, `robot`, `watch`.
   The answer is `true`, or `false` and why. `MechNote` writes a line on the screen of one player.
 - Measured (2026-12-25): a fight costs each client about 5 KB/s, also the fights it doesn't show, because `MechRooms` goes to everybody. Four fights: 12 KB/s, 1.2 ms a frame on
@@ -196,7 +198,7 @@ hangar use clones, so choosing a robot takes no time.
 ## The games
 
 The owner asked for them on 2026-12-25; the rules were picked by Claude and can be changed. Each can be played alone with the computer or in a lobby with players.
-The host of a lobby, its first seat, chooses the game and the level; that takes everybody's FIGHT back. A challenge is always a duel. New players get only the duel.
+The host of a lobby, its first seat, chooses the game, the level and the map; that takes everybody's FIGHT back. A challenge is always a duel. New players get only the duel.
 
 | Game | Alone | In a lobby |
 |---|---|---|
@@ -252,18 +254,44 @@ The host of a lobby, its first seat, chooses the game and the level; that takes 
 - "Studio Access to API Services" is on in "Robot Fight" since 2026-12-25, so tests keep their points in stores of their own (`_StudioTest`). `StoreCheck`
   tries the store in a running test. An ordered data store refuses `SetAsync` with a list of user ids: the leaderboard was never written until that was found. When the owner registers `MechScore` in Creator Hub (Leaderboard), Roblox shows it in its own player list too.
 
+## The maps
+
+The owner asked for new maps with a choice and "random" (2026-12-25); the four and their rules were picked by Claude and can be changed.
+
+| Map | Looks | Covers |
+|---|---|---|
+| **City** | the first arena, a city at night | 6, break after 36 damage, back after 18 s |
+| **Ice** | a frozen lake, mountains, northern lights, snow | 5, one of them in the middle; 24 damage, back after 11 s |
+| **Lava** | dark rock with glowing cracks, a volcano, embers | 6 thick ones; 60 damage, back after 25 s |
+| **Orbit** | a station in space over a planet, fewer stands | only 4; 36 damage, 18 s |
+
+- **All of them lie in the same circle with the same walls and starts.** Only what stands in the ring is different. Every map is the same after half a turn
+  around its middle, so both sides get the same; `HallCheck` and `Demo.Check` say so.
+- **Random** is what a player has who has chosen nothing: another map every time, never the same two times in a row. The choice is saved (`Map`). The training is always in the city.
+- One match, or one run of the waves, stays on its map. In a cup every fight asks again. The fight that is shown when nobody plays is on random maps.
+- On the choice screen the map is the third row, key B. In a lobby only its host can change it; everybody sees it.
+- The server builds the other three after the robots, about 1 s each; until then a chosen one is dark on the screen and random takes what is ready.
+- A client keeps all four in memory and only one in the world: `Map` hears `MechMap` and swaps them, together with the light, the weather, the tint of the steel and the covers.
+  The hangar loads a small copy of every mesh of the maps (`Stage.store`, from `Models.arena`). A change then costs 1 or 2 long frames, 72 ms at most; without it there were
+  about 20 of 195 to 295 ms. Who fights in the first seconds after joining, before that is done, still sees some of those.
+- Fair in numbers (`Balance`, 250 to 1200 fights for each map, 2026-12-25): every robot wins 46 to 55% on every map, every pair 42 to 61%. Ice is the best one for Volt against Colossus (61%).
+- Cost, map alone: City 151 parts and 25,400 triangles, Ice 105 and 29,400, Lava 143 and 25,000, Orbit 143 and 21,300. The stadium has 212 and 72,700.
+- **A new map**: an entry in `Maps`, one in `Themes`, a file in `Look` (take `Ice` as the example) that is named in `Look/init`. Then `HallCheck`, `Demo.Check`, `Balance(400, nil, nil, "Id")`, and a look at it from the cockpit.
+- Colours of the sky: it is Neon, which makes every colour much stronger. Use greyer ones than you want to see. `Atmosphere` mixes in the blue of the sky of Roblox, also with a hard edge:
+  a map that must not be blue has density 0, and its haze is painted into the mountains.
+
 ## The arena
 
 - Its frame lies in the middle, on top of the floor (0.5 over the ground of the place): the first mech starts on -X. Everything is the same on both
   sides, or the fight would not be fair.
-- The middle of a mech stays within `Plan.RADIUS` (120); the wall stands at 134. Six covers: `COVERS`. A cover takes 36 damage, about
-  three shots, loses one of its six plates for every 6, breaks, and comes up again after 18 s when nobody stands there. A new round brings all of them back.
+- The middle of a mech stays within `Plan.RADIUS` (120); the wall stands at 134. A shot does about 12 damage to a cover. It loses its six plates one
+  after another, breaks, and comes up again after some seconds when nobody stands there. How much and how long is in `Maps`. A new round brings all of them back.
 - A shot is checked once, when it leaves the barrel: server and clients work out the same with `Shot.stopped`. A dash breaks a cover on its way,
   the inferno doesn't go through one, and punches hit it too.
 - Walking goes around covers (`Field.way`); a body that is pushed into one is put beside it (`contain` in Pilot).
 - The invisible walls have `CanQuery` off: the camera of a driver can be outside of the ring, and the crosshair must not stop there.
 - A cover is a model with the tag `MechCover` and the attributes `Radius`, `Health` (0 to 1), `Standing` and `From` (where the last hit came from: that
-  side loses its plate). The colliders are there at once, the child `Look` some seconds later.
+  side loses its plate). They are made on the client only (`Covers.map`), because each map has its own. On the server a cover is just numbers (`Ring`).
 - Once (2026-12-25) the mesh of the floor plates never arrived at one of two clients: the parts were there, nothing was drawn. It did not happen again
   with the same steps, and we don't know why. Since then the plain disc `Plain` lies under the plates, so a dark floor is there in any case.
 - The clients wait until as many parts have arrived as the attribute `Parts` of a `Look` says (`whole`).
@@ -272,15 +300,15 @@ The host of a lobby, its first seat, chooses the game and the level; that takes 
 - `Light` changes `Lighting` on each client, not in the saved place and never on the server: its values would overwrite the hangar's.
 - Behind the wall nothing solid stands above `Plan.free`: the camera of a driver hangs there. On foot `View` stops the camera in front of
   the wall and the covers; Roblox's own check lets it through, because their looks don't collide and their colliders are invisible.
-- 353 parts and about 95,800 triangles, and 144 parts with 11,000 triangles for the covers. It arrives on the client about 7 s after the start.
+- The stadium and the city arrive on the client about 7 s after the start.
 
 ## How a robot is chosen
 
 - The screen opens by itself once, when the player is really there (`Presence`), and with G on foot. A and D robot, W and S enemy, Q and E level,
-  M the game, Enter fights, X closes, dragging turns the robot. C changes between VS COMPUTER and WITH PLAYERS. There W and S go through the list of players, E presses the button of
-  the chosen one (CHALLENGE, JOIN, WATCH, CANCEL), Enter opens a lobby; in a lobby Enter is FIGHT, E leaves, and for its host Q is the level and M the game. X closes the screen, the seat in the lobby stays.
+  M the game, B the map, Enter fights, X closes, dragging turns the robot. C changes between VS COMPUTER and WITH PLAYERS. There W and S go through the list of players, E presses the button of
+  the chosen one (CHALLENGE, JOIN, WATCH, CANCEL), Enter opens a lobby; in a lobby Enter is FIGHT, E leaves, and for its host Q is the level, M the game and B the map. X closes the screen, the seat in the lobby stays.
 - After a match against a player the screen opens by itself, in the lobby.
-- The client asks with the RemoteFunction `MechChoose(mine, enemy or nil, level, game)`; the server checks all four and waits 2 s between choices. The answer
+- The client asks with the RemoteFunction `MechChoose(mine, enemy or nil, level, game, map)`; the server checks all five and waits 2 s between choices. The answer
   is `true`, or `false` and why. It is only for fights against the computer.
 - The hangar has the daylight of the saved place, and its own lamps are weak: with more the armour lost its own colours. Lamps alone are not
   enough: in low quality, also in the first seconds of a Play, Roblox does not draw them, and the robot was nearly black in the evening light.
@@ -315,7 +343,7 @@ The host of a lobby, its first seat, chooses the game and the level; that takes 
 - The cabin is drawn for a field of view of 78 and 16:9 and made wider or narrower for other screens. On the client it is five times smaller and
   closer (`SMALL`), so that the arms of the mech are always behind the glass. It has no shake of its own; it lags behind a turning camera by 2 degrees at most.
   Lights turn red at a hit and below 35% health, cracks come at 70, 45 and 22%, everything goes dark in a knockout.
-- The numbers are at the top of `Pilot.luau` (speeds, turning) and `Drive.client.luau` (camera height, distance, side).
+- The numbers are at the top of `Pilot.luau` (speeds, turning) and `Drive.client.luau` (camera height, distance, side, and how low it may come: `LOWEST`).
 - The driver sends only wishes, 20 times a second, over the `MechHelm` UnreliableRemoteEvent: their time, a flat direction up to
   1 long, the point under the crosshair, whether the shield is held. The server moves the mech, so more messages never make it faster. Nothing heard for 1 s: it stops.
 - The driver's client runs `Pilot:drive` ahead of the server, or walking would lag by the ping. The server answers 10 times a second with
@@ -340,7 +368,7 @@ The host of a lobby, its first seat, chooses the game and the level; that takes 
 5. After a change in Motion, Pilot, Shot or Fight, from the command bar in Edit; it must say PASS:
    `print(require(game.ReplicatedStorage.Shared:Clone().Demo.Check)())` (all robots; with an id only that one). The line `ring` throws and drives each robot around between the covers.
    After a change in Robots, Fight, Fighter or Brain also `print(require(game.ServerScriptService.MechServer:Clone().Balance)(300))`, 9 s; with a level
-   as the second argument, `(30, "Hard")`, it measures that level against Normal, and with the number of players as the third, `(100, "Normal", 1)`, how many waves they survive. After a change in Hall, Match, Cup or Waves: `require(... .HallCheck)()`, after one in Points, Paints or Save `require(... .ProgressCheck)()`.
+   as the second argument, `(30, "Hard")`, it measures that level against Normal, and with the number of players as the third, `(100, "Normal", 1)`, how many waves they survive. The fourth argument is the map. After a change in Hall, Match, Cup or Waves: `require(... .HallCheck)()`, after one in Points, Paints or Save `require(... .ProgressCheck)()`.
 
    `Sounds`: every robot has its own shot (`Fire<id>`). Taken out on 2026-12-25 as needless, don't bring them back: steam after a shot, snow and avalanche, a
    second bang in every shot, crackling ice, the groan of the audience, single plates, covers that come up, ticking points. Steps and audience are quieter.
@@ -386,6 +414,12 @@ command 100 times in 3 s (2 boosts), the computer on Extreme. The rules of it on
 The games (2026-12-25), one real client, partly by keys, partly by a script that fights: all four chosen by keys, a lobby for 2, 4 and 8, changing its game and level as the host, leaving it; 2 vs 2 won and lost,
 also in the cockpit; waves 1 to 4 and GAME OVER; a cup won, one lost in the first fight, one left by X; a duel afterwards as before. 60 frames per second with four mechs, no frame over 20 ms. Not tried, because Studio
 was signed out: more than one player in any of the new games, the small board of a cup, the saved `Waves`, `Cups` and `Mode`. A boss was seen only by `Balance`, not by eye.
+The maps (2026-12-25), one real client, partly by keys, partly by a script that fights: a duel on each of the four, 2 vs 2 on lava, two waves on ice, a cup whose second fight was on another map, six random ones in
+a row, watching the fight of the computers through a change of map, covers that break and come back, the cockpit with its radar, a lobby with the map changed by its host, 13 nonsense maps. 60 frames per second on every map, in a fight nearly always under 25 ms.
+On 2026-12-26 in a local place: the change into each of the four maps, measured; the camera looking steeply up, on Orbit; and two real clients in a lobby (the guest sees the map, only the host changes it, both fight on it).
+Not tried: that the chosen `Map` comes back after joining again. Studio got HTTP 401 from the data stores, so nothing was loaded or saved at all.
+The place "Robot Fight" showed no 3D at all in Studio since the evening of 2026-12-25, only the UI; the reason is not known. The same code in a local place draws everything:
+`rojo build default.project.json -o <file>.rbxl`, open that file. There is no saving there, but robots, maps and several players work.
 When the computer is locked, Studio draws nothing: no `PreRender`, a view of 1x1, keys don't arrive. The server side and `Heartbeat` run.
 Play that was asked for while the last test still closes hangs in the MCP tool (`Start play hasn't finished yet`); `StudioTestService:ExecutePlayModeAsync("x")` from Edit starts it anyway.
 If test windows stay at "Loading" and the log says 401, Studio has lost its login: the owner has to sign in again. Playing alone in the open window still works then, without saves and sounds.

@@ -6,6 +6,7 @@
 -- `print(require(game.ReplicatedStorage.Shared:Clone().Demo.Check)())`, or `("Volt")` for one robot.
 
 local Arena = require(script.Parent.Parent.Arena.Plan)
+local Maps = require(script.Parent.Parent.Arena.Maps)
 local Mech = require(script.Parent.Parent.Mech)
 local Field = require(script.Parent.Parent.Mech.Field)
 local Fight = require(script.Parent.Parent.Mech.Fight)
@@ -377,11 +378,11 @@ end
 
 -- The ring with its covers: thrown and steered about at random, a mech never stands in a cover or outside, and by itself it
 -- walks around everything to any free place. Always the same random numbers.
-local function ring(robot: Robots.Robot): string
+local function ring(robot: Robots.Robot, map: Maps.Map): string
 	local random = Random.new(7)
 	local covers = {}
-	for i, spot in Arena.COVERS do
-		covers[i] = { position = spot, radius = Arena.COVER_RADIUS, standing = true }
+	for i, spot in map.covers do
+		covers[i] = { position = spot, radius = map.radius, standing = true }
 	end
 	local field: Field.Field = { center = Vector3.zero, radius = Arena.RADIUS, wall = Arena.WALL, covers = covers }
 	local thick = Fight.thick(robot)
@@ -445,9 +446,11 @@ local function ring(robot: Robots.Robot): string
 		table.insert(problems, `{late} times it did not arrive`)
 	end
 
-	local from, behind = Vector3.new(0, 20, 80), Vector3.new(0, 19, 10)
+	-- Over the first one, along Z.
+	local spot = map.covers[1]
+	local from, behind = spot + Vector3.new(0, 20, map.radius + 12), spot + Vector3.new(0, 19, -map.radius - 12)
 	local stopped = Shot.stopped(field, from, behind)
-	if not stopped or math.abs(stopped.Z - (38 + Arena.COVER_RADIUS)) > 0.01 then
+	if not stopped or math.abs(stopped.Z - (spot.Z + map.radius)) > 0.01 then
 		table.insert(problems, "a cover did not stop the shot")
 	end
 	covers[1].standing = false
@@ -455,7 +458,7 @@ local function ring(robot: Robots.Robot): string
 		table.insert(problems, "a broken cover stopped the shot")
 	end
 	local result = if #problems == 0 then "PASS" else `FAIL ({table.concat(problems, "; ")})`
-	return `{result} {robot.id} ring: thrown {slams} times against something, longest walk {math.round(longest)} s`
+	return `{result} {robot.id} ring {map.id}: thrown {slams} times against something, longest walk {math.round(longest)} s`
 end
 
 -- A boost goes as far as it is written in Robots, on a fast computer and on a slow one, and half as far in the cold.
@@ -506,7 +509,9 @@ return function(only: string?): string
 			results,
 			`{if close then "PASS" else "FAIL"} {robot.id} left alone: {strayed} studs from where it said it stops`
 		)
-		table.insert(results, ring(robot))
+		for _, map in Maps.list do
+			table.insert(results, ring(robot, map))
+		end
 		table.insert(results, boosts(robot))
 	end
 	return table.concat(results, "\n")

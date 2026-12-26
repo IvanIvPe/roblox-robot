@@ -4,9 +4,10 @@
 -- `print(require(game.ServerScriptService.MechServer:Clone().Balance)(60))`
 -- About 200 fights a second. Both sides think the same way, so this measures the numbers in Robots, not the players.
 -- With the name of a level, `(60, "Hard")`, it says how often that level wins against Normal, over all pairs of robots. With a number
--- of players too, `(60, "Hard", 1)`, how many waves they survive.
+-- of players too, `(60, "Hard", 1)`, how many waves they survive. The fourth is the map: `(60, nil, nil, "Ice")`.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Maps = require(Shared.Arena.Maps)
 local Plan = require(Shared.Arena.Plan)
 local Fight = require(Shared.Mech.Fight)
 local Levels = require(Shared.Mech.Levels)
@@ -24,6 +25,8 @@ local LONGEST = 240
 local WORK = 1 / 60
 
 type Tally = { [string]: number }
+
+local map = Maps.usual
 
 local function fighter(robot: Robots.Robot, home: CFrame, dealt: Tally, ring: Ring.Ring, most: number?): Fighter.Fighter
 	local model = Instance.new("Model")
@@ -102,7 +105,7 @@ local function fight(
 	levelB: Levels.Level
 ): (number, number)
 	Clock.simulated = 1000
-	local ring = Ring.new(CFrame.identity)
+	local ring = Ring.new(CFrame.identity, map)
 	local first = fighter(a, Plan.home(-1, 1, 1), dealtB, ring)
 	local second = fighter(b, Plan.home(1, 1, 1), dealtA, ring)
 	first:revive()
@@ -126,7 +129,7 @@ local function waves(rounds: number, level: Levels.Level, players: number): stri
 	local last = os.clock()
 	for round = 1, rounds do
 		Clock.simulated = 1000
-		local ring = Ring.new(CFrame.identity)
+		local ring = Ring.new(CFrame.identity, map)
 		local friends: Side = {}
 		for i = 1, players do
 			local robot = Robots.list[(round + i * 2) % #Robots.list + 1]
@@ -142,7 +145,7 @@ local function waves(rounds: number, level: Levels.Level, players: number): stri
 			end
 			local enemies: Side = {}
 			local foes = Waves.foes(wave, players)
-			for i, spot in Waves.places(Vector3.zero, 98, taken, #foes) do
+			for i, spot in Waves.places(ring.field, taken, #foes) do
 				local foe = foes[i]
 				local home = CFrame.lookAt(spot, Vector3.zero)
 				local mech = fighter(Robots.byId[foe.robot], home, {}, ring, foe.most)
@@ -198,7 +201,8 @@ local function levels(rounds: number, level: Levels.Level): string
 	return `{level.id} wins {math.round(won / count * 100)} % against {Levels.usual.id}, {math.round(seconds / count)} s`
 end
 
-return function(rounds: number, level: string?, players: number?): string
+return function(rounds: number, level: string?, players: number?, where: string?): string
+	map = Maps.byId[where or Maps.usual.id]
 	if level and players then
 		return waves(rounds, Levels.byId[level], players)
 	elseif level then

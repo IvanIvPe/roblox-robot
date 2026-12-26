@@ -2,8 +2,9 @@
 -- The city far behind the arena: dark towers with thin lines of light, and the ground under them. Two pieces of an eighth of
 -- the circle each, repeated in turns.
 
-local Kit = require(script.Parent.Kit)
-local Shape = require(script.Parent.Parent.Parent.Mech.Shape)
+local Look = script.Parent.Parent
+local Kit = require(Look.Kit)
+local Shape = require(Look.Parent.Parent.Mech.Shape)
 
 local rgb, v2, v3 = Color3.fromRGB, Vector2.new, Vector3.new
 local UP = Vector3.yAxis

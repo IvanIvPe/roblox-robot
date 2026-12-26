@@ -5,10 +5,11 @@
 --   free       on foot or in front of the choice; can be challenged       computer   plays against the computer, nobody comes in
 --   lobby      waits in a lobby, alone or with others                     duel       plays with the others of the lobby
 -- Whoever plays with another player is in a lobby with them, also after a challenge: when it is over they are back there,
--- and a rematch is one press away. What they play (Modes) is up to whoever sits on the first seat.
+-- and a rematch is one press away. What they play (Modes) and where (Maps) is up to whoever sits on the first seat.
 -- What a player asks for returns nil when it was done, or else what is wrong, in words for that player.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Maps = require(Shared.Arena.Maps)
 local Levels = require(Shared.Mech.Levels)
 local Modes = require(Shared.Mech.Modes)
 
@@ -30,6 +31,8 @@ export type Lobby = {
 	won: { [Who]: number },
 	mode: string,
 	level: string,
+	-- An id of Maps, or Maps.RANDOM.
+	map: string,
 }
 export type Person = {
 	robot: string,
@@ -173,6 +176,7 @@ local function newLobby(self: Hall, seats: { Who }): Lobby
 		won = {},
 		mode = Modes.usual.id,
 		level = Levels.usual.id,
+		map = Maps.RANDOM,
 	}
 	for _, who in seats do
 		self.people[who].lobby, self.people[who].ready = lobby, false
@@ -244,7 +248,7 @@ function Hall.cancel(self: Hall, who: Who)
 end
 
 -- A lobby of one's own for the game `mode`: the others see it and can come in.
-function Hall.open(self: Hall, who: Who, robot: string, mode: string?, level: string?): string?
+function Hall.open(self: Hall, who: Who, robot: string, mode: string?, level: string?, map: string?): string?
 	if self:doing(who) == "lobby" then
 		return nil
 	end
@@ -256,12 +260,12 @@ function Hall.open(self: Hall, who: Who, robot: string, mode: string?, level: st
 	dismiss(self, who)
 	self.people[who].robot = robot
 	local lobby = newLobby(self, { who })
-	lobby.mode, lobby.level = mode or lobby.mode, level or lobby.level
+	lobby.mode, lobby.level, lobby.map = mode or lobby.mode, level or lobby.level, map or lobby.map
 	return nil
 end
 
--- Another game or another level. Then everybody has to press FIGHT again.
-function Hall.change(self: Hall, who: Who, mode: string, level: string): string?
+-- Another game, another level or another map. Then everybody has to press FIGHT again.
+function Hall.change(self: Hall, who: Who, mode: string, level: string, map: string): string?
 	local lobby = self.people[who].lobby
 	if not lobby or lobby.fighting then
 		return "This lobby is closed."
@@ -270,11 +274,11 @@ function Hall.change(self: Hall, who: Who, mode: string, level: string): string?
 	elseif #lobby.seats > Modes.byId[mode].seats then
 		return `Only {Modes.byId[mode].seats} players can play this.`
 	end
-	if lobby.mode ~= mode or lobby.level ~= level then
+	if lobby.mode ~= mode or lobby.level ~= level or lobby.map ~= map then
 		if lobby.mode ~= mode then
 			lobby.won = {}
 		end
-		lobby.mode, lobby.level = mode, level
+		lobby.mode, lobby.level, lobby.map = mode, level, map
 		for _, each in lobby.seats do
 			self.people[each].ready = false
 		end

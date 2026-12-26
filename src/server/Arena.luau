@@ -1,13 +1,15 @@
 --!strict
--- The arena in the test place: what mechs and players can't walk through (at once), the covers, and the models of it all
--- (they take some seconds). The numbers are in shared/Arena/Plan, the look in shared/Arena/Look.
--- There is one for all fights. Which covers are broken in the fight that a client sees, that client writes on them (client/Seen).
+-- The arena in the test place: what mechs and players can't walk through (at once), and its models (they take some seconds). The
+-- numbers are in shared/Arena/Plan, the look in shared/Arena/Look.
+-- There is one circle for all fights, with the stadium around it. The maps wait in ReplicatedStorage.MechMaps; every client puts the
+-- one of its fight into the arena, with the covers (client/Arena/Map).
 
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Maps = require(Shared.Arena.Maps)
 local Plan = require(Shared.Arena.Plan)
-local Field = require(Shared.Mech.Field)
 
 local Arena = {}
 Arena.__index = Arena
@@ -23,7 +25,8 @@ local PLAIN, PLAIN_DEPTH, PLAIN_HEIGHT = Color3.fromRGB(51, 56, 73), 0.3, 0.12
 type Data = {
 	at: CFrame,
 	model: Model,
-	covers: { Model },
+	-- The finished maps, by their id.
+	maps: Folder,
 }
 export type Arena = typeof(setmetatable({} :: Data, Arena))
 
@@ -69,31 +72,13 @@ function Arena.new(ground: CFrame): Arena
 		solid(Vector3.new(WALL_THICK, WALL_HEIGHT, wide), side, model).CanQuery = false
 	end
 
-	local covers: { Model } = {}
-	for i, spot in Plan.COVERS do
-		local cover = Instance.new("Model")
-		cover.Name = `Cover{i}`
-		cover.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
-		cover.WorldPivot = at * CFrame.new(spot)
-		cover:SetAttribute("Radius", Plan.COVER_RADIUS)
-		cover:SetAttribute("Health", 1)
-		cover:SetAttribute("Standing", true)
-		column(Plan.COVER_RADIUS, Plan.COVER_HEIGHT, cover.WorldPivot, cover)
-		CollectionService:AddTag(cover, Field.TAG)
-		cover.Parent = workspace
-		covers[i] = cover
-	end
 	CollectionService:AddTag(model, Plan.TAG)
 	model.Parent = workspace
+	local maps = Instance.new("Folder")
+	maps.Name = "MechMaps"
+	maps.Parent = ReplicatedStorage
 
-	return setmetatable(
-		{
-			at = at,
-			model = model,
-			covers = covers,
-		} :: Data,
-		Arena
-	)
+	return setmetatable({ at = at, model = model, maps = maps } :: Data, Arena)
 end
 
 -- The clients wait until all parts of a model have arrived.
@@ -105,22 +90,21 @@ local function count(look: Model)
 	look:SetAttribute("Parts", parts)
 end
 
--- Builds the models; yields for some seconds.
+-- Builds the stadium and the first map; yields for some seconds.
 function Arena.draw(self: Arena)
 	local Look = require(Shared.Arena.Look) :: any
-	local template = Look.cover() :: Model
-	count(template)
-	for _, cover in self.covers do
-		local copy = template:Clone()
-		copy:PivotTo(cover.WorldPivot)
-		copy.Name = "Look"
-		copy.Parent = cover
-	end
-	template:Destroy()
-	local look = Look.build(self.at) :: Model
-	look.Name = "Look"
+	local stadium = Look.stadium(self.at) :: Model
+	count(stadium)
+	stadium.Parent = self.model
+	self:add(Maps.usual)
+end
+
+-- Builds the map `map`; it can be played on as soon as it lies in `maps`. Yields.
+function Arena.add(self: Arena, map: Maps.Map)
+	local Look = require(Shared.Arena.Look) :: any
+	local look = Look.map(map.id, self.at) :: Model
 	count(look)
-	look.Parent = self.model
+	look.Parent = self.maps
 end
 
 return Arena
