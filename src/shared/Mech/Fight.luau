@@ -16,6 +16,12 @@ local COMMIT = 0.12
 -- Damage of a hit that throws a mech with full strength.
 Fight.FULL_HIT = 14
 
+-- A punch goes for an enemy this much farther than it reaches, and this many degrees beside the crosshair: the body turns to
+-- it, and the mech lunges until it reaches it with so much to spare.
+local NOTICES, BESIDE = 8, math.rad(60)
+local SPARE = 3
+Fight.LUNGE = 30
+
 -- A shot: full damage within this share of its radius, the least at this distance outside of it.
 local SHOT_FULL, SHOT_OUTSIDE = 0.6, 4
 
@@ -87,6 +93,43 @@ function Fight.reaches(root: CFrame, position: Vector3, reach: number, arc: numb
 	local offset = (position - root.Position) * FLAT
 	local way = flatUnit(offset)
 	return way == nil or offset.Magnitude <= reach and way:Dot(root.LookVector) >= math.cos(math.rad(arc)) - 1e-4
+end
+
+-- How far (as an angle) an enemy at `position` is beside the way that the driver of a mech at `from` looks, or nil when a punch does
+-- not go for it. Of several it goes for the least.
+function Fight.notices(robot: Robots.Robot, from: Vector3, look: Vector3, position: Vector3): number?
+	local offset = (position - from) * FLAT
+	local way, ahead = flatUnit(offset), flatUnit(look)
+	if not way or not ahead then
+		return 0
+	end
+	local beside = way:Angle(ahead)
+	return if offset.Magnitude <= robot.punch.reach + NOTICES and beside <= BESIDE then beside else nil
+end
+
+-- Into a punch that began `time` seconds ago, with its enemy `distance` away: the seconds until it hits (nil when it has), and how
+-- fast the mech has to lunge until then.
+function Fight.lunges(robot: Robots.Robot, time: number, distance: number): (number?, number)
+	for _, moment in robot.punch.hits do
+		local left = moment - time
+		if left > 0 then
+			local gap = math.max(distance - robot.punch.reach + SPARE, 0)
+			return left, math.min(gap / math.max(left, 1 / 60), Fight.LUNGE)
+		end
+	end
+	return nil, 0
+end
+
+-- How far a shot from `from` to `goal` flies until the body of a mech at `position` is in its way, or nil.
+function Fight.inWay(robot: Robots.Robot, from: Vector3, goal: Vector3, position: Vector3): number?
+	local line = (goal - from) * FLAT
+	if line.Magnitude < 0.01 then
+		return nil
+	end
+	local offset = (position - from) * FLAT
+	local along = offset:Dot(line.Unit)
+	local beside = (offset - line.Unit * along).Magnitude
+	return if along > 0 and along < line.Magnitude and beside < BODY_RADIUS * robot.scale then along else nil
 end
 
 -- What a shot that lands on `center` does to a mech at `position`; 0 is a miss.

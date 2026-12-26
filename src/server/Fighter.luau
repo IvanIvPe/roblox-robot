@@ -25,7 +25,8 @@ local LATEST = 0.2
 -- `gone`: it has left the barrel.
 type Fired = { at: number, target: Vector3, flight: number, gone: boolean }
 -- `done` counts the hits it has already made.
-type Punch = { at: number, stepped: boolean, done: number }
+-- `foe` is whom it goes for.
+type Punch = { at: number, stepped: boolean, done: number, foe: any }
 -- `struck`: whom a dash has hit already.
 type Power = { at: number, done: number, struck: { [any]: boolean } }
 type Boost = { at: number, way: Vector3 }
@@ -252,7 +253,7 @@ function Fighter.hit(self: Fighter)
 	local now = Clock.now()
 	if free(self, "punch") and now >= self.punchAgain then
 		self.next = nil
-		self.punch = { at = now, stepped = false, done = 0 }
+		self.punch = { at = now, stepped = false, done = 0, foe = nil :: any }
 		self.punchAgain = now + self.robot.punch.next
 		self.tell("Act", "Punch", now)
 	end
@@ -439,6 +440,24 @@ local function updateGuard(self: Fighter, dt: number)
 	end
 end
 
+-- Whom the punch goes for: the enemy nearest to the crosshair, and then always the same one. Puppet works out the same.
+local function chooseFoe(self: Fighter)
+	local punch = self.punch
+	if not punch or punch.foe and not punch.foe.down then
+		return
+	end
+	punch.foe = nil
+	local from = self.pilot.position
+	local look = if self.aim then self.aim - from else self.pilot:root().LookVector
+	local least = math.huge
+	for _, foe in self.foes do
+		local beside = if foe.down then nil else Fight.notices(self.robot, from, look, foe.pilot.position)
+		if beside and beside < least then
+			punch.foe, least = foe, beside
+		end
+	end
+end
+
 local function updatePunch(self: Fighter, now: number)
 	if self.next and self.pilot.open <= 0 then
 		if self.next == "punch" then
@@ -575,16 +594,27 @@ local function land(self: Fighter, center: Vector3)
 	end
 end
 
--- The enemy that a shot on the ground at `target` hits best. Puppet works out the same.
-local function victim(self: Fighter, target: Vector3): any
-	local best: any, most = nil, 0
+-- The enemy that stops a shot on its way to the ground at `target`, or else the one that it hits best there; and whether it was on
+-- the way. Puppet works out the same.
+local function victim(self: Fighter, target: Vector3): (any, boolean)
+	local best: any, nearest = nil, math.huge
+	for _, foe in self.foes do
+		local far = if foe.down then nil else Fight.inWay(foe.robot, self.pilot.position, target, foe.pilot.position)
+		if far and far < nearest then
+			best, nearest = foe, far
+		end
+	end
+	if best then
+		return best, true
+	end
+	local most = 0
 	for _, foe in self.foes do
 		local damage = if foe.down then 0 else Fight.shotDamage(self.robot.shot, target, foe.pilot.position)
 		if damage > most then
 			best, most = foe, damage
 		end
 	end
-	return best
+	return best, false
 end
 
 local function updateShot(self: Fighter, now: number)
@@ -615,9 +645,13 @@ local function updateShot(self: Fighter, now: number)
 		if not shot.gone then
 			-- Now it is clear what stands in its way.
 			shot.gone = true
-			local foe = victim(self, shot.target)
+			local foe, inWay = victim(self, shot.target)
 			local from = Shot.muzzle(self.robot, self.pilot:root())
 			local stopped = Shot.stopped(self.ring.field, from, if foe then foe.pilot.position else shot.target)
+			if not stopped and inWay then
+				-- Nothing flies through a mech.
+				stopped = foe.pilot.position
+			end
 			if stopped then
 				shot.target = stopped
 				shot.flight = ((stopped - from) * Vector3.new(1, 0, 1)).Magnitude / Shot.SPEED
@@ -653,6 +687,7 @@ function Fighter.update(self: Fighter, dt: number)
 	end
 	updateGuard(self, dt)
 	local target = targetOf(self)
+	chooseFoe(self)
 	if self.driven then
 		pilot:drive(dt, {
 			move = self.move,
@@ -663,6 +698,7 @@ function Fighter.update(self: Fighter, dt: number)
 			power = if self.power then now - self.power.at else nil,
 			boost = if boost then now - boost.at else nil,
 			way = if boost then boost.way else nil,
+			foe = if self.punch and self.punch.foe then self.punch.foe.pilot.position else nil,
 		}, self.ring.field)
 	else
 		pilot:step(dt, self.goal, self.cannon, target, self.ring.field)

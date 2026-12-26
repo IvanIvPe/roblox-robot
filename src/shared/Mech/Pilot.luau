@@ -32,6 +32,9 @@ local DRIVE_AIMED = math.rad(5)
 local GUARD_SPEED = 5
 local GUARD_TURN, PUNCH_TURN = math.rad(110), math.rad(190)
 local TURN_ACCELERATION_FIGHT = math.rad(700)
+-- With an enemy to punch it turns as fast as it must to look at it after this share of the time until the hit.
+local FACES = 0.6
+local TURN_ACCELERATION_PUNCH = math.rad(4000)
 -- After a dash it goes on with this speed.
 local DASH_END = 14
 -- Quicker than this it only is on its thrusters: when they go out, it comes to its usual speed at this rate.
@@ -55,6 +58,7 @@ type Data = {
 	chilled: boolean,
 	dashing: boolean,
 	boosting: boolean,
+	lunging: boolean,
 	position: Vector3,
 	yaw: number,
 	speed: number,
@@ -73,7 +77,7 @@ type Data = {
 	trail: { { at: number, position: Vector3, yaw: number } },
 }
 -- What the driver holds. `move` is where to go, flat and up to 1 long; `punch`, `power` and `boost` are the seconds since they
--- began, `way` is where the boost goes.
+-- began, `way` is where the boost goes, and `foe` stands where the punch goes.
 export type Order = {
 	move: Vector3,
 	cannon: boolean,
@@ -83,6 +87,7 @@ export type Order = {
 	power: number?,
 	boost: number?,
 	way: Vector3?,
+	foe: Vector3?,
 }
 export type Pilot = typeof(setmetatable({} :: Data, Pilot))
 
@@ -110,6 +115,7 @@ function Pilot.new(start: CFrame, robot: Robots.Robot, open: number?): Pilot
 			chilled = false,
 			dashing = false,
 			boosting = false,
+			lunging = false,
 			position = start.Position,
 			yaw = yawOf(start.LookVector),
 			speed = 0,
@@ -269,6 +275,8 @@ function Pilot.drive(self: Pilot, dt: number, order: Order, field: Field.Field)
 	local quick, agile = pace(self)
 	local strikes, turning, dash = Fight.moves(self.robot, order.punch, order.power)
 	local cannon, target = order.cannon, order.target
+	local foe = if order.punch and not cannon and self.stun <= 0 then order.foe else nil
+	local lunge = Vector3.zero
 	local way = order.way
 	local boost = if order.boost
 			and way
@@ -285,7 +293,17 @@ function Pilot.drive(self: Pilot, dt: number, order: Order, field: Field.Field)
 	local turnRate = DRIVE_TURN_ACCELERATION
 	if cannon or order.guard or strikes then
 		flow = wish * (quick * (if cannon then DRIVE_CANNON_SPEED else GUARD_SPEED))
-		if target and self.stun <= 0 then
+		if foe then
+			local offset = (foe - self.position) * FLAT
+			local left, speed = Fight.lunges(self.robot, order.punch :: number, offset.Magnitude)
+			local off = difference(self.yaw, yawOf(offset))
+			local most = if left then math.max(PUNCH_TURN, math.abs(off) / math.max(left * FACES, 0.05)) else PUNCH_TURN
+			turnRate = TURN_ACCELERATION_PUNCH
+			turn = math.clamp(off * 8, -most, most)
+			if speed > 0 then
+				lunge = offset.Unit * speed
+			end
+		elseif target and self.stun <= 0 then
 			local off, most
 			if cannon then
 				off, most = offTarget(self, target), DRIVE_AIM_TURN * agile
@@ -325,15 +343,20 @@ function Pilot.drive(self: Pilot, dt: number, order: Order, field: Field.Field)
 	elseif boost > 0 and way then
 		-- To any side, without turning.
 		self.flow = way * boost
+	elseif lunge.Magnitude > flow.Magnitude then
+		self.flow = lunge
 	else
 		if self.boosting and self.flow.Magnitude > 0 then
 			-- Also when a hit has cut it off: never on with the speed of the jets.
 			self.flow = self.flow.Unit * math.min(self.flow.Magnitude, Fight.boostEnd(self.robot))
 		end
-		local rate = if self.flow.Magnitude > QUICKEST then SKID else DRIVE_ACCELERATION * math.max(quick, 1)
+		local rate = if self.lunging or self.flow.Magnitude > QUICKEST
+			then SKID
+			else DRIVE_ACCELERATION * math.max(quick, 1)
 		self.flow = nudge(self.flow, flow, rate * dt)
 	end
 	self.dashing, self.boosting = dash > 0, boost > 0
+	self.lunging = lunge.Magnitude > flow.Magnitude or self.lunging and self.flow ~= flow
 	self.position += self:velocity() * dt
 	contain(self, field, before)
 	self.speed = math.max(self.flow:Dot(self:root().LookVector), 0)

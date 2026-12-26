@@ -55,6 +55,7 @@ Read this before searching the code.
 | `src/server/Cup.luau` | The rules of the cup: who meets whom, who is out, who wins. Pure rules |
 | `src/server/Cups.luau` | Runs the cups: opens their fights one stage after another, writes the board into `ReplicatedStorage.MechCups` |
 | `src/server/HallCheck.luau` | Plays the rules of `Hall`, `Match`, `Cup` and `Waves` with names; also the maps: the same for both sides, free starts, room between covers. The last line must be `PASS: all 137` |
+| `src/server/HitCheck.luau` | Whether punches and shots hit whom they should, for all pairs of robots, without models: `require(... .HitCheck)()`, the last line must be `PASS: 36 right, 0 wrong` |
 | `src/server/Progress.luau` | **Loads, changes and saves what players have reached.** The only one that touches a save; `MechPaint` buys and wears |
 | `src/shared/Mech/Cabins.luau` | The cabins for the view from inside the head: a window and colours for each robot, the desk, a stick, a crack. Made once on the server |
 | `src/server/Save.luau` | The shape of a save, and its repair when it is loaded |
@@ -141,6 +142,10 @@ hangar use clones, so choosing a robot takes no time.
 - Who fights is in the next chapter. On a client `ReplicatedStorage` has the attribute `MechFight` of the fight it shows: `ready` (the countdown, nobody moves), `lesson` (a training), `on`, `break` (between two waves) or `over`.
 - Punch: `Act` tells every client `Punch` and the time. It lands at the moments in `punch.hits`, if the enemy is within its reach and arc then. The last
   0.12 s nothing stops it, so two punches at the same moment both hit; before that rule the mech that is updated first won nearly always.
+- **Whom a punch goes for** (`Fight.notices`, since 2026-12-26): the enemy nearest to the crosshair, up to 60 degrees beside it and 8 studs farther than it reaches,
+  and then always the same one. The body turns to it in time from any side and the mech lunges until it reaches it (`Fight.lunges`, at most 30 studs a
+  second). Before that the picture showed the arm at the enemy while the server hit nothing: the body still looked where it had walked, or the last hit had
+  thrown the enemy a step too far. A boost, a stun or enough distance still saves the enemy. Server (`Fighter`) and clients (`Puppet`) choose alike.
 - Power (R): `Act` tells `Power` and the time, it acts from `release` to `till`. At the start of a round it is ready after 45% of its cooldown. A
   stun before `release` stops it, and then it is back after 35%.
 - What hits leave behind: `ChillUntil` (55% of the speed), `Burning` (2.4 damage a second until the fire is used up), shock (takes
@@ -329,6 +334,8 @@ The owner asked for new maps with a choice and "random" (2026-12-25); the four a
 - When it has pointed there for half a second, the server sends the RemoteEvent `Shot` (in the model) with the time of the shot,
   the target and the flight time, 1.4 s ahead. Every client charges, fires and hits by that clock (`GetServerTimeNow`). Next charge 1.2 s after a shot at the earliest.
 - A command that comes while it charges waits until the shot is out.
+- **The bolt stops at the first enemy in its way** (`Fight.inWay`, since 2026-12-26). Before, a shot at an enemy nearer than 45 studs landed behind it, and one that
+  came nearer while it charged was flown through. Stepping out of the way still helps.
 - Damage is `shot.damage` in the middle and `shot.edge` at the edge (`Fight.shotDamage`). Nothing hurts the characters of players.
 - The barrel is aimed from the elbow, where it turns; from the shoulder it pointed 4 to 7° beside the target.
 - `Motion:kick()` is the recoil; `charge` (0 to 1) makes it crouch and tremble and moves the light from the elbow to the mouth.
@@ -392,7 +399,7 @@ Built on 2026-12-26 (phase 15); the details were picked by Claude and can be cha
 5. After a change in Motion, Pilot, Shot or Fight, from the command bar in Edit; it must say PASS:
    `print(require(game.ReplicatedStorage.Shared:Clone().Demo.Check)())` (all robots; with an id only that one). The line `ring` throws and drives each robot around between the covers.
    After a change in Robots, Fight, Fighter or Brain also `print(require(game.ServerScriptService.MechServer:Clone().Balance)(300))`, 9 s; with a level
-   as the second argument, `(30, "Hard")`, it measures that level against Normal, and with the number of players as the third, `(100, "Normal", 1)`, how many waves they survive. The fourth argument is the map. After a change in Hall, Match, Cup or Waves: `require(... .HallCheck)()`, after one in Points, Paints or Save `require(... .ProgressCheck)()`.
+   as the second argument, `(30, "Hard")`, it measures that level against Normal, and with the number of players as the third, `(100, "Normal", 1)`, how many waves they survive. The fourth argument is the map. After a change in Hall, Match, Cup or Waves: `require(... .HallCheck)()`, after one in Fight, Pilot, Fighter or a punch or shot in Robots `require(... .HitCheck)()`, after one in Points, Paints or Save `require(... .ProgressCheck)()`.
 
    `Sounds`: every robot has its own shot (`Fire<id>`). Taken out on 2026-12-25 as needless, don't bring them back: steam after a shot, snow and avalanche, a
    second bang in every shot, crackling ice, the groan of the audience, single plates, covers that come up, ticking points. Steps and audience are quieter.

@@ -257,8 +257,10 @@ local function defend(self: Brain, foe: any, now: number)
 		seen[shot] = true
 		local from = Shot.muzzle(foe.robot, foe.pilot:root())
 		if
-			Fight.shotDamage(foe.robot.shot, shot.target, me.pilot.position) > 0
-			and not Shot.stopped(me.ring.field, from, me.pilot.position)
+			(
+				Fight.shotDamage(foe.robot.shot, shot.target, me.pilot.position) > 0
+				or Fight.inWay(me.robot, foe.pilot.position, shot.target, me.pilot.position)
+			) and not Shot.stopped(me.ring.field, from, me.pilot.position)
 		then
 			local roll = math.random()
 			local lands = shot.at + shot.flight - now

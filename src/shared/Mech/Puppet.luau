@@ -32,7 +32,7 @@ local MOST_STEPS = 6
 local NAME_HEIGHT = 44
 -- The driver feels every step; less than those who stand beside it.
 local OWN_SHAKE = 0.4
--- A punch or a power goes for an enemy this much further than it reaches, otherwise straight on.
+-- A power goes for an enemy this much further than it reaches, otherwise straight on. For a punch see Fight.notices.
 local NOTICES = 8
 -- The driver's own client starts a boost before the server hears of it. For so long the news of it says nothing new, and the
 -- number of boosts that the server sends may be the old one.
@@ -70,6 +70,8 @@ function Puppet.attach(model: Model): () -> ()
 	-- The times a punch and a power started, and whether the punch has stepped forward.
 	local punchAt: number?, powerAt: number?
 	local stepped, released, struck = false, false, 0
+	-- Whom the punch goes for.
+	local punched: Model?
 	local dashUntil = 0
 	-- By the clock of this client, so that others see the whole boost, only later.
 	local boostAt: number?, boostWay = nil, Vector3.zero
@@ -101,7 +103,7 @@ function Puppet.attach(model: Model): () -> ()
 
 	local acts = (model:WaitForChild("Act") :: BindableEvent).Event:Connect(function(name, ...)
 		if name == "Punch" then
-			punchAt, stepped, struck = ..., false, 0
+			punchAt, stepped, struck, punched = ..., false, 0, nil
 			effects:punch()
 		elseif name == "Power" then
 			local at: number = ...
@@ -142,7 +144,7 @@ function Puppet.attach(model: Model): () -> ()
 	local wounded = model:GetAttributeChangedSignal("Health"):Connect(wounds)
 	wounds()
 
-	-- The enemy that a punch or a power would go for.
+	-- The enemy that a power would go for.
 	local function foe(reach: number): Vector3?
 		local best: Vector3?
 		local nearest = reach + NOTICES
@@ -159,17 +161,50 @@ function Puppet.attach(model: Model): () -> ()
 		return best
 	end
 
+	-- The enemy that the punch goes for: the one nearest to where the driver looks, and then always the same one. The server works
+	-- out the same.
+	local function punchFoe(target: Vector3?): Vector3?
+		if not punched or not Puppet.mechs[punched] or not Puppet.hostile(model, punched) then
+			punched = nil
+			local look = if target then target - pilot.position else pilot:root().LookVector
+			local least = math.huge
+			for other, theirs in Puppet.mechs do
+				local beside = if Puppet.hostile(model, other)
+					then Fight.notices(robot, pilot.position, look, theirs.position)
+					else nil
+				if beside and beside < least then
+					punched, least = other, beside
+				end
+			end
+		end
+		local theirs = if punched then Puppet.mechs[punched] else nil
+		return theirs and theirs.position
+	end
+
 	local wasDown, guard = false, false
-	-- The enemy that a shot on the ground at `target` would hit best. Barrel and bolt go for its chest.
-	local function victim(target: Vector3): Pilot.Pilot?
-		local best: Pilot.Pilot?, most = nil, 0
+	-- The enemy that is in the way of a shot on the ground at `target`, or else the one it would hit best there; and whether it is in
+	-- the way. Barrel and bolt go for its chest.
+	local function victim(target: Vector3): (Pilot.Pilot?, boolean)
+		local best: Pilot.Pilot?, nearest = nil, math.huge
+		for other, theirs in Puppet.mechs do
+			local far = if Puppet.hostile(model, other)
+				then Fight.inWay(theirs.robot, pilot.position, target, theirs.position)
+				else nil
+			if far and far < nearest then
+				best, nearest = theirs, far
+			end
+		end
+		if best then
+			return best, true
+		end
+		local most = 0
 		for other, theirs in Puppet.mechs do
 			local damage = Fight.shotDamage(robot.shot, target, theirs.position)
 			if damage > most and Puppet.hostile(model, other) then
 				best, most = theirs, damage
 			end
 		end
-		return best
+		return best, false
 	end
 	local function chest(of: Pilot.Pilot): Vector3
 		return Fight.chest(of.robot, of.position)
@@ -200,13 +235,16 @@ function Puppet.attach(model: Model): () -> ()
 			charge = math.clamp(1 - (shot.at - now) / robot.shot.charge, 0, 1)
 			if now >= shot.at then
 				motion:kick()
-				local hit = victim(shot.target)
+				local hit, inWay = victim(shot.target)
 				local from = Shot.muzzle(robot, pilot:root())
 				-- The server works out the same: whether a cover stands in the way.
 				local stopped = Shot.stopped(field, from, if hit then chest(hit) else shot.target)
 				if stopped then
 					shot.target = Vector3.new(stopped.X, shot.target.Y, stopped.Z)
 					shot.flight = (stopped - from).Magnitude / Shot.SPEED
+				elseif hit and inWay then
+					shot.target = Vector3.new(hit.position.X, shot.target.Y, hit.position.Z)
+					shot.flight = (chest(hit) - from).Magnitude / Shot.SPEED
 				end
 				effects:fire(
 					shot,
@@ -287,7 +325,8 @@ function Puppet.attach(model: Model): () -> ()
 		local cheer = model:GetAttribute("Cheer") == true
 		local goal = model:GetAttribute("Goal") :: CFrame
 		local cannon = model:GetAttribute("Cannon") == true
-		local pointed = if punch then foe(robot.punch.reach) elseif power then foe(robot.power.reach) else target
+		local goesFor = if punch then punchFoe(target) else nil
+		local pointed = if punch then goesFor elseif power then foe(robot.power.reach) else target
 		pilot.chilled = now < (model:GetAttribute("ChillUntil") :: number)
 		if cannon and pointed then
 			local hit = victim(pointed)
@@ -308,6 +347,7 @@ function Puppet.attach(model: Model): () -> ()
 					power = power,
 					boost = if boostAt then now - boostAt + (part - 1) * short else nil,
 					way = boostWay,
+					foe = goesFor,
 				}, field)
 			else
 				pilot:step(short, goal, cannon, target, field)
