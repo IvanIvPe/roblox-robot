@@ -12,8 +12,11 @@ local Helm = {
 	aim = nil :: Vector3?,
 	-- The enemy that was under the crosshair last.
 	target = nil :: Model?,
-	-- The shield is held up.
+	-- The shield is held up, and the button for punch and shot.
 	guard = false,
+	attack = false,
+	-- How far a finger moved on one of the round buttons since the last frame, in pixels: that turns the camera too.
+	drag = Vector2.zero,
 
 	root = CFrame.identity,
 	-- The open cannon points at the crosshair and may fire.

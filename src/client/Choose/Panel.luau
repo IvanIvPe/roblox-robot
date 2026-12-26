@@ -3,8 +3,11 @@
 -- cards the paints of the robot (Colors), and at the top whom to fight, the computer or real players, with the game (Modes) and the map
 -- (Maps) below. For the computer the plate shows the robot, the enemy and the level, for players the list or the lobby (Rivals). It only draws and says what
 -- was pressed; init.client decides what happens.
+-- With touch the games and the maps are one large button each, and all of that moves up beside the buttons of Roblox: a finger
+-- needs more room, and the robot too.
 -- Everything is measured for a small phone in landscape; one number makes it larger on a big screen.
 
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
@@ -51,10 +54,16 @@ local CHIP_HEIGHT, CHIP_GAP = 24, 5
 local GAMES_AT = TAB_HEIGHT + CHIP_GAP
 local MAPS_AT = GAMES_AT + CHIP_HEIGHT + CHIP_GAP
 local WORDS_AT = MAPS_AT + CHIP_HEIGHT + 3
+-- The same with touch: narrower tabs, and one row of large buttons below them.
+local FINGER_TAB, FINGER_HEIGHT = 121, 42
+local PICKS_AT = FINGER_HEIGHT + 6
+local FINGER_WORDS_AT = PICKS_AT + TOUCH + 3
 local QUICK = TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
 type Card = { button: TextButton, line: UIStroke, label: TextLabel, shade: Frame, x: number, word: string }
 type Tab = { button: TextButton, line: UIStroke, label: TextLabel }
+-- A button that brings the next one, with a word over it.
+type Pick = { button: TextButton, value: TextLabel, word: TextLabel }
 export type Events = {
 	pick: (id: string) -> (),
 	paint: (id: string) -> (),
@@ -66,6 +75,8 @@ export type Events = {
 	tab: (players: boolean) -> (),
 	mode: (id: string) -> (),
 	map: (id: string) -> (),
+	nextMode: () -> (),
+	nextMap: () -> (),
 	rival: (row: People.Row) -> (),
 	leave: () -> (),
 	fight: () -> (),
@@ -104,6 +115,10 @@ type Data = {
 	tabButtons: { [View]: Tab },
 	chips: { [string]: Tab },
 	places: { [string]: Tab },
+	-- Instead of them with touch, and whether it is touch.
+	modePick: Pick,
+	mapPick: Pick,
+	finger: boolean,
 	-- Beside the games and the maps: the key that brings the next one.
 	modeKey: TextLabel,
 	mapKey: TextLabel,
@@ -251,8 +266,16 @@ function Panel.new(events: Events): Panel
 	-- The computer: a press on its robot or on its level brings the next one.
 	local row = tall - PAD - 2 * TOUCH - 3
 	local half = (inner - GAP) / 2
-	local function pick(i: number, id: string, word: string, pressed: () -> ()): (TextButton, TextLabel, TextLabel)
-		local new = button(details, PAD + (i - 1) * (half + GAP), row, half, TOUCH, NAVY)
+	local function pick(
+		parent: Instance,
+		x: number,
+		y: number,
+		across: number,
+		id: string,
+		word: string,
+		pressed: () -> ()
+	): Pick
+		local new = button(parent, x, y, across, TOUCH, NAVY)
 		new.Name = id
 		border(new, EMPTY, 2)
 		local top = text(new, 14, BOLD, MIST)
@@ -261,13 +284,13 @@ function Panel.new(events: Events): Panel
 		value.Name = "Value"
 		for k, label in { top, value } do
 			label.TextXAlignment = Enum.TextXAlignment.Center
-			put(label, 0, if k == 1 then 4 else 21, half, 18)
+			put(label, 0, if k == 1 then 4 else 21, across, 18)
 		end
 		new.Activated:Connect(pressed)
-		return new, value, top
+		return { button = new, value = value, word = top }
 	end
-	local enemyButton, enemy, enemyWord = pick(1, "Enemy", "ENEMY", events.enemy)
-	local levelButton, level = pick(2, "Level", "LEVEL", events.level)
+	local enemy = pick(details, PAD, row, half, "Enemy", "ENEMY", events.enemy)
+	local level = pick(details, PAD + half + GAP, row, half, "Level", "LEVEL", events.level)
 	local rivals = Rivals.new(plate, PAD, inner, row + TOUCH, events.rival, events.level, events.leave)
 
 	-- Whom to fight, at the top in the middle of the free part of the screen.
@@ -331,6 +354,8 @@ function Panel.new(events: Events): Panel
 		end)
 		places[id] = new
 	end
+	local modePick = pick(tabs, 0, PICKS_AT, FINGER_TAB, "NextGame", "GAME", events.nextMode)
+	local mapPick = pick(tabs, FINGER_TAB + GAP, PICKS_AT, FINGER_TAB, "NextMap", "MAP", events.nextMap)
 	local words = text(tabs, 14, BLACK, SNOW)
 	words.Name = "Words"
 	words.TextXAlignment = Enum.TextXAlignment.Center
@@ -442,18 +467,21 @@ function Panel.new(events: Events): Panel
 			moves = moves,
 			power = power,
 			stripe = stripe,
-			enemyWord = enemyWord,
-			enemy = enemy,
-			enemyButton = enemyButton,
-			level = level,
-			levelButton = levelButton,
+			enemyWord = enemy.word,
+			enemy = enemy.value,
+			enemyButton = enemy.button,
+			level = level.value,
+			levelButton = level.button,
 			details = details,
-			computer = { enemyButton, levelButton },
+			computer = { enemy.button, level.button },
 			rivals = rivals,
 			tabs = tabs,
 			tabButtons = tabButtons,
 			chips = chips,
 			places = places,
+			modePick = modePick,
+			mapPick = mapPick,
+			finger = false,
 			modeKey = modeKey,
 			mapKey = mapKey,
 			words = words,
@@ -497,7 +525,16 @@ function Panel.arrange(self: Panel)
 	local height = size.Y - (CARD_HEIGHT + RISE) * scale - EDGE
 	self.area.Size = UDim2.fromOffset(width, height)
 	local left = if self.simple then 0 else EDGE + Colors.WIDTH * scale
-	self.tabs.Position = UDim2.fromOffset((left + width) / 2, EDGE)
+	local up = EDGE
+	if self.finger then
+		-- Beside the buttons of Roblox if it fits there, or else below them.
+		local free = GuiService.TopbarInset
+		local beside = free.Min.X - self.gui.AbsolutePosition.X + 2
+		if free.Height > 0 and width - beside >= self.tabs.Size.X.Offset * scale then
+			left, up = math.max(left, beside), EDGE - free.Height
+		end
+	end
+	self.tabs.Position = UDim2.fromOffset((left + width) / 2, up)
 	for label, y in { [self.building] = 0.5, [self.message] = 0.8, [self.heading] = 0.1 } :: { [TextLabel]: number } do
 		-- Between the paints and the plate.
 		local from = if self.simple then 0 else EDGE + Colors.WIDTH * scale
@@ -508,6 +545,27 @@ function Panel.arrange(self: Panel)
 			own.Scale = scale
 		end
 	end
+end
+
+-- For fingers, or for keys and a mouse.
+function Panel.fingers(self: Panel, finger: boolean)
+	self.finger = finger
+	local wide = if finger then FINGER_TAB else TAB_WIDTH
+	local high = if finger then FINGER_HEIGHT else TAB_HEIGHT
+	put(self.tabButtons.computer.button, 0, 0, wide, high)
+	put(self.tabButtons.players.button, wide + GAP, 0, wide, high)
+	for _, each in { self.chips, self.places } do
+		for _, one in each do
+			one.button.Visible = not finger
+		end
+	end
+	for _, each in { self.modePick, self.mapPick } do
+		each.button.Visible = finger
+	end
+	local across, down = 2 * wide + GAP, if finger then FINGER_WORDS_AT else WORDS_AT
+	self.tabs.Size = UDim2.fromOffset(across, down + 16)
+	put(self.words, 0, down, across, 16)
+	self:arrange()
 end
 
 -- Where the robot is to be on the screen, between the paints and the plate: its middle, and how much is free to each side
@@ -589,6 +647,7 @@ function Panel.against(
 	for id, chip in self.chips do
 		light(self, chip, id == mode.id)
 	end
+	self.modePick.value.Text = mode.name
 	self.modeKey.Text = key
 	if self.told.mode ~= mode.id then
 		self.told.mode = mode.id
@@ -621,11 +680,13 @@ function Panel.where(self: Panel, id: string, built: (id: string) -> boolean, ke
 		place.line.Thickness = if on then 3 else 2
 		place.label.TextColor3 = if on then SNOW else MIST
 	end
+	local map = Maps.byId[id]
+	self.mapPick.value.Text = if map then map.name else "RANDOM"
+	self.mapPick.value.TextColor3 = if built(id) then SNOW else MIST
 	self.mapKey.Text = key
 	if self.told.map ~= id then
 		-- The first time the words are about the game.
 		if self.told.map ~= "" then
-			local map = Maps.byId[id]
 			self.words.Text = if map then map.text else "Another map every time"
 		end
 		self.told.map = id

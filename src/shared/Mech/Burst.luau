@@ -5,6 +5,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Detail = require(script.Parent.Detail)
 local Glow = require(script.Parent.Glow)
 local Templates = require(script.Parent.Templates)
 
@@ -37,6 +38,8 @@ local COUNTS = { Snowball = 80, Chunk = 48, Ring = 12, Scorch = 6 }
 -- These need no mesh.
 local PLAIN = { Spark = 110, Arc = 48 }
 local HOT, COLD = Color3.fromRGB(255, 246, 214), Color3.fromRGB(16, 17, 24)
+-- Of these there may be fewer on a phone.
+local MANY = { Snowball = true, Chunk = true, Spark = true }
 local WHITE = Color3.new(1, 1, 1)
 local ICE = Color3.fromRGB(40, 178, 224)
 -- What feet and falls kick up from a metal floor.
@@ -231,7 +234,7 @@ end
 
 local function take(kind: string, color: Color3): Body?
 	local pool = pools[kind]
-	if not pool then
+	if not pool or MANY[kind] and math.random() > Detail.dust() then
 		return nil
 	end
 	local best = pool[1]

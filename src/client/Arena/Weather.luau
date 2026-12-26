@@ -4,6 +4,7 @@
 local RunService = game:GetService("RunService")
 
 local Mech = game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Mech")
+local Detail = require(Mech:WaitForChild("Detail"))
 local Helm = require(Mech:WaitForChild("Helm"))
 
 local Weather = {}
@@ -12,10 +13,11 @@ local FLAT = Vector3.new(1, 0, 1)
 -- The box they come from. It never reaches the camera, so that nothing flies through a cockpit.
 local WIDE, AHEAD = 130, 85
 
-type Kind = { height: number, set: (ParticleEmitter) -> () }
+type Kind = { height: number, rate: number, set: (ParticleEmitter) -> () }
 local KINDS: { [string]: Kind } = {
 	snow = {
 		height = 34,
+		rate = 70,
 		set = function(emitter)
 			emitter.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 			emitter.Color = ColorSequence.new(Color3.fromRGB(226, 240, 252))
@@ -27,7 +29,6 @@ local KINDS: { [string]: Kind } = {
 				NumberSequenceKeypoint.new(1, 1),
 			})
 			emitter.LightEmission, emitter.LightInfluence = 0.2, 0.4
-			emitter.Rate = 70
 			emitter.Lifetime = NumberRange.new(5, 7)
 			emitter.Speed = NumberRange.new(7, 12)
 			emitter.EmissionDirection = Enum.NormalId.Bottom
@@ -38,6 +39,7 @@ local KINDS: { [string]: Kind } = {
 	},
 	embers = {
 		height = -8,
+		rate = 34,
 		set = function(emitter)
 			emitter.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 			emitter.Color = ColorSequence.new(Color3.fromRGB(255, 170, 70), Color3.fromRGB(230, 60, 20))
@@ -49,7 +51,6 @@ local KINDS: { [string]: Kind } = {
 				NumberSequenceKeypoint.new(1, 1),
 			})
 			emitter.LightEmission, emitter.LightInfluence = 0.7, 0
-			emitter.Rate = 34
 			emitter.Lifetime = NumberRange.new(4, 7)
 			emitter.Speed = NumberRange.new(5, 11)
 			emitter.EmissionDirection = Enum.NormalId.Top
@@ -68,7 +69,7 @@ local function update()
 	if not box or not emitter or not kind then
 		return
 	end
-	emitter.Enabled = not Helm.choosing
+	emitter.Enabled = not Helm.choosing and Detail.weather() > 0
 	local camera = workspace.CurrentCamera
 	local look = camera.CFrame.LookVector * FLAT
 	local ahead = if look.Magnitude > 0.05 then look.Unit * AHEAD else Vector3.zero
@@ -98,6 +99,7 @@ function Weather.set(name: string?)
 	if current then
 		local new = Instance.new("ParticleEmitter")
 		current.set(new)
+		new.Rate = current.rate * Detail.weather()
 		new.Parent = box
 		emitter = new
 	end

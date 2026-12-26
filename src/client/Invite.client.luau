@@ -152,10 +152,13 @@ RunService.PreRender:Connect(function()
 	left.Size = UDim2.new(math.clamp(time / LASTS, 0, 1), 0, 0, 6)
 	edge.Color = GOLD:Lerp(Draw.SNOW, 0.35 + 0.35 * math.sin(os.clock() * 6))
 	-- Large enough on a big screen, and never too wide for a small one.
-	scale.Scale = math.clamp(math.min(gui.AbsoluteSize.Y / 600, gui.AbsoluteSize.X / 560), 0.75, 1.8)
+	local screen = gui.AbsoluteSize
+	-- Fingers need both buttons in their full size.
+	local least = if UserInputService.PreferredInput == Enum.PreferredInput.Touch then 1.05 else 0.75
+	scale.Scale = math.min(math.clamp(math.min(screen.Y / 600, screen.X / 560), least, 1.8), screen.X / (WIDTH + 20))
 	-- On the choice screen it lies right over the two tabs.
-	local screen = gui.Parent and gui.Parent:FindFirstChild("MechChoose") :: ScreenGui?
-	local tabs = if screen and screen.Enabled then screen:FindFirstChild("Tabs") :: Frame? else nil
+	local chooser = gui.Parent and gui.Parent:FindFirstChild("MechChoose") :: ScreenGui?
+	local tabs = if chooser and chooser.Enabled then chooser:FindFirstChild("Tabs") :: Frame? else nil
 	plate.Position = if tabs and tabs.Visible
 		then UDim2.fromOffset(tabs.AbsolutePosition.X - gui.AbsolutePosition.X + tabs.AbsoluteSize.X / 2, 4)
 		else UDim2.new(0.5, 0, 0, 10)

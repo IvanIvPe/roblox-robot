@@ -1,6 +1,7 @@
 --!strict
 -- Driving on this client: camera behind the mech or inside its head (`Helm.cockpit`, see Cabin), crosshair, and the wishes
--- of the driver sent to the server.
+-- of the driver sent to the server. On a phone the camera goes with the enemy by itself (`chase`): one thumb walks, and the other
+-- one can't turn and fight at the same time.
 
 local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
@@ -46,6 +47,21 @@ local NODS, SETTLES, FALLS = 0.3, 2.5, 9
 local EARLY, WIDER = 0.25, 9
 -- The dots under the crosshair, one for each boost: size, distance to each other and from the middle.
 local PIP, PIP_STEP, PIP_DOWN = 7, 12, 30
+-- With touch: radians for a pixel that a finger moves on a button (the camera of Roblox takes the same for the free screen).
+local DRAG = Vector2.new(1, 0.66) * math.rad(0.8)
+local STEEPEST = math.rad(75)
+-- The camera follows an enemy that is at most so far beside the crosshair, or anywhere while punch and shot are held. It leaves this
+-- much of a gap, goes a share of the way for each second, and never turns faster than that (FAST while they are held).
+local BESIDE, GAP, FOLLOWS = math.rad(60), math.rad(1.2), 4.5
+local TURNS, FAST = math.rad(120), math.rad(190)
+-- What it looks at: so high on the enemy (times its size), but never steeper down than that, close to one; inside the head it is
+-- nearer to it.
+local CHEST, LOWEST_LOOK, LOWEST_INSIDE = 19, math.rad(-24), math.rad(-11)
+-- After a finger has turned the camera it is left alone for so long, then it begins gently.
+local ALONE, GENTLY = 0.35, 0.6
+-- Whoever walks nearly at an enemy with the thumb, and is not farther from its body than this, walks straight at it: the camera looks
+-- past the shoulder, so "up" is a little beside it, and the mech would slip past. Fully up to the first angle, not at all from the second.
+local CLOSE, STRAIGHT, FREE = 22, math.rad(32), math.rad(60)
 -- The eyes stay this far from the middle of another mech (times its size), or they would end up inside its body.
 local APART = 14
 
@@ -114,6 +130,91 @@ Helm.boost.Event:Connect(function()
 	askedAt = os.clock()
 end)
 
+-- Where the camera looked when `steer` was done with it, and when a finger turned it last.
+local left: CFrame?
+local turnedAt = 0
+
+local function between(angle: number): number
+	return (angle + math.pi) % (2 * math.pi) - math.pi
+end
+
+-- How far the camera has to turn (up, and to the left) to look at the enemy nearest to the crosshair, or nil.
+local function toEnemy(): (number?, number)
+	local own = Helm.model
+	local up, yaw = camera.CFrame:ToOrientation()
+	local nearest = if Helm.attack then math.pi * 2 else BESIDE
+	local bestUp: number?, bestYaw = nil, 0
+	local lowest = if Helm.cockpit then LOWEST_INSIDE else LOWEST_LOOK
+	for model, pilot in Puppet.mechs do
+		if own and model ~= own and not model:GetAttribute("Down") and Puppet.hostile(own, model) then
+			-- From the point it turns around, which its look always goes through. From where it stands it would be content with
+			-- an enemy between itself and the own mech.
+			local way = pilot.position + Vector3.yAxis * CHEST * pilot.robot.scale - focus.Position
+			local side = between(math.atan2(-way.X, -way.Z) - yaw)
+			-- The one it follows already is left only for one that is clearly nearer.
+			local far = math.abs(side) * (if model == Helm.target then 0.7 else 1)
+			if far < nearest then
+				nearest = far
+				bestUp, bestYaw = math.max(math.atan2(way.Y, (way * FLAT).Magnitude), lowest) - up, side
+			end
+		end
+	end
+	return bestUp, bestYaw
+end
+
+-- With touch: fingers on the buttons turn the camera, and it follows the enemy.
+local function chase(dt: number)
+	local now = os.clock()
+	local drag = Helm.drag
+	Helm.drag = Vector2.zero
+	local up, yaw = camera.CFrame:ToOrientation()
+	if drag.Magnitude > 0 then
+		turnedAt = now
+		up, yaw = up - drag.Y * DRAG.Y, yaw - drag.X * DRAG.X
+	elseif now - turnedAt > ALONE and Helm.model and not Helm.model:GetAttribute("Down") then
+		local moreUp, moreYaw = toEnemy()
+		if moreUp then
+			local soft = math.min((now - turnedAt - ALONE) / GENTLY, 1)
+			local share = (1 - math.exp(-FOLLOWS * dt)) * soft
+			local most = (if Helm.attack then FAST else TURNS) * dt
+			local function part(angle: number): number
+				local rest = math.max(math.abs(angle) - GAP, 0) * share
+				return math.sign(angle) * math.min(rest, most)
+			end
+			up, yaw = up + part(moreUp) * 0.6, yaw + part(moreYaw)
+		end
+	end
+	up = math.clamp(up, -STEEPEST, STEEPEST)
+	camera.CFrame = CFrame.new(camera.CFrame.Position) * CFrame.fromOrientation(up, yaw, 0)
+	left = camera.CFrame
+end
+
+-- With touch: `move`, turned towards an enemy that is close and nearly in the way.
+local function straight(move: Vector3): Vector3
+	local own = Helm.model
+	if not own or move.Magnitude < 0.05 then
+		return move
+	end
+	local robot = Robots.of(own)
+	local best, least = nil, FREE
+	for model, pilot in Puppet.mechs do
+		if model ~= own and not model:GetAttribute("Down") and Puppet.hostile(own, model) then
+			local way = (pilot.position - Helm.root.Position) * FLAT
+			if way.Magnitude > 0.1 and way.Magnitude < Fight.apart(robot, pilot.robot) + CLOSE then
+				local angle = way:Angle(move)
+				if angle < least then
+					best, least = way.Unit, angle
+				end
+			end
+		end
+	end
+	if not best then
+		return move
+	end
+	local share = math.clamp((FREE - least) / (FREE - STRAIGHT), 0, 1)
+	return move.Unit:Lerp(best, share).Unit * move.Magnitude
+end
+
 local sinceSent = 0
 local sentGuard = false
 -- Of the robot it drives.
@@ -172,11 +273,18 @@ local function change(up: number, turned: CFrame)
 	end)
 end
 
+local function touching(): boolean
+	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
+end
+
 -- Before the camera moves.
 local function steer(dt: number)
 	local humanoid = humanoidOf()
 	-- Keys, thumbstick or gamepad, already turned the way the camera looks.
 	Helm.move = if humanoid and not Helm.held() then humanoid.MoveDirection * FLAT else Vector3.zero
+	if touching() then
+		Helm.move = straight(Helm.move)
+	end
 	if Helm.mayBoost and os.clock() - askedAt < EARLY then
 		askedAt, Helm.mayBoost = -math.huge, false
 		-- Without a direction it goes back from what the driver looks at, wherever the mech looks.
@@ -192,11 +300,19 @@ local function steer(dt: number)
 	if camera.CameraSubject ~= focus then
 		camera.CameraSubject = focus
 	end
+	if touching() then
+		chase(dt)
+	end
 end
 
 -- After the camera has moved.
 local function aim(dt: number)
-	UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+	local touch = touching()
+	UserInputService.MouseBehavior = if touch then Enum.MouseBehavior.Default else Enum.MouseBehavior.LockCenter
+	if touch and left and camera.CFrame.LookVector:Dot(left.LookVector) < 0.999999 then
+		-- Not by us: a finger on the free part of the screen.
+		turnedAt = os.clock()
+	end
 	if not Helm.choosing then
 		local wider = if GuiService.ReducedMotionEnabled then 0 else WIDER * Helm.rush ^ 2
 		camera.FieldOfView = (if Helm.cockpit then Cabins.VIEW else OUTSIDE_VIEW) + wider
@@ -288,7 +404,7 @@ local function start(model: Model)
 	end
 	Helm.model = model
 	Helm.move, Helm.aim, Helm.ready, Helm.guard = Vector3.zero, nil, false, false
-	Helm.target = nil
+	Helm.target, Helm.drag, left = nil, Vector2.zero, nil
 	Helm.way, Helm.mayBoost, Helm.rush = nil, false, 0
 	Helm.root = model:GetAttribute("Root") :: CFrame
 	size = Robots.of(model).scale

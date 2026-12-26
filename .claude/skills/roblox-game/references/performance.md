@@ -33,7 +33,7 @@ number is one click away.
 | Stutter while the game runs | One loop does all its work at once. Make a queue with a limit per frame (Snow Dig redraws at most 250 snow cells a frame), better by time (stop after 3 ms) |
 | Slower after an hour | Something is never removed: connections, tweens, sounds, instances without a parent. Count instances and memory before and after 10 rounds of the same action |
 | Heavy when many players are together | The server animates or sends whole states. Send the event ("pet dug here"); each client draws it, and only when near |
-| Many draw calls | Many **different** meshes and materials. The same mesh many times is cheap. Reuse, resize, turn |
+| Many draw calls | Many **different** meshes and materials. The same mesh many times is cheap. Reuse, resize, turn. Hide one group after another and read `Stats.SceneDrawcallCount`: in the robot game a third of each figure was its dark outlines |
 | Building a map takes seconds | Parts are put into the world one by one. Build it in a detached folder, set the parent once; for a big one, in slices |
 | Low frame rate looking at glass, smoke, light beams | Half-transparent layers over each other. Fewer and smaller |
 

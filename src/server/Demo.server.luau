@@ -601,14 +601,16 @@ commandRemote.OnServerEvent:Connect(function(player, name, wish)
 	elseif name == "Leave" then
 		-- Getting out right after a punch must work, also during the countdown.
 		drop(player)
-	elseif not hurried(player, if name == "Boost" then name else "command", COOLDOWN) then
-		-- A punch right after a boost must not get lost.
+	elseif not hurried(player, if name == "Boost" or name == "Attack" then name else "command", COOLDOWN) then
+		-- Whoever holds the punch sends it again and again, and nothing else may get lost by that.
 		room:command(player, name, wish)
 	end
 end)
 
 local function join(player: Player)
 	last[player] = {}
+	-- On a phone the camera of Roblox would turn with every step to the side, away from the enemy. Only the server may change that.
+	player.DevTouchCameraMode = Enum.DevTouchCameraMovementMode.Classic
 	hall:join(player, Robots.list[1].id)
 	write()
 end

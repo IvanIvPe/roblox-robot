@@ -21,7 +21,7 @@ here (not only in the local memory) and commit.
 
 - The owner trusts you to pick design details. Decide, build in phases, and say what you chose.
 - Don't test on a phone or in the phone simulator (owner, 2026-12-25): the owner wants to build now. This goes before the
-  phone checks in the skill.
+  phone checks in the skill. Phase 15 was the exception; for everything after it the rule holds again until the owner says otherwise.
 - Subagents are welcome when they make the work faster (owner, 2026-12-25), for example one for the body of each robot.
 - Keep working until the 5-hour usage limit is really hit (100%); no early pause.
 - Before each new phase (and before making new tools): say which Opus thinking level you recommend for it and why, then
@@ -74,12 +74,13 @@ here (not only in the local memory) and commit.
   12. choosing whom to fight: the computer, a challenge or a lobby; every pair has its own fight, there is no line any more (level: high).
   13. game modes: duel, 2 vs 2, waves and a cup, each against the computer or with players in a lobby (level: high).
   14. maps: city, ice, lava, orbit, with a choice and "random" (level: high).
-  All fourteen are done (2026-12-25). The real data stores were tried too: the owner has switched on Studio API access.
+  15. mobile support: buttons for the thumb, a camera that follows the enemy, less to draw on weak phones (level: high).
+  All fifteen are done (2026-12-26). The real data stores were tried too: the owner has switched on Studio API access.
 - A match between players is won with 3 rounds (owner, 2026-12-25).
 - Every robot has a quick boost to any side (Space); how many, how fast and how far depends on the robot (owner's wish, 2026-12-25).
 - The rules of the game modes and of the maps were picked by Claude and are in `GUIDE.md`, chapters "The games" and "The maps"; the owner can change them.
 - Every map has the same circle and the same starts; only the covers are different. A map must be fair for both sides and for all four robots: measure it with `Balance`.
-- Next, asked for by the owner on 2026-12-25: 15. mobile support, "in one of the next phases". Not started, ask first. In that phase phones are tested again.
+- Mobile support was asked for by the owner on 2026-12-25; how it works was picked by Claude and is in `GUIDE.md`, chapter "On a phone". It was tried only in the simulator, never on a real phone.
 - Whom to fight (owner, 2026-12-25): the player chooses between the computer and a real player. Who fights the computer stays with the computer:
   nobody ever comes into that fight. Against a real player there are two ways: challenge somebody on this server to a duel, or go into a lobby
   on this server together; the fight begins when they click FIGHT.

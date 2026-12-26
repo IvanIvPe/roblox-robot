@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
+local Detail = require(Mech:WaitForChild("Detail"))
 local Glow = require(Mech:WaitForChild("Glow"))
 local Helm = require(Mech:WaitForChild("Helm"))
 local Story = require(script.Parent:WaitForChild("Story"))
@@ -37,6 +38,7 @@ local lamps: { Lamp } = {}
 local flash: { [number]: number } = { [-1] = 0, [1] = 0 }
 local winner, partyUntil = 0, 0
 local time, sinceLamps, waveAt = 0, 0, WAVE_EVERY * 0.6
+local frame = 0
 
 local function excite(side: number, amount: number)
 	Crowd.mood[side] = math.min(Crowd.mood[side] + amount, MOST)
@@ -138,7 +140,10 @@ local function update(dt: number)
 	elseif time > waveAt + WAVE_TIME * 1.2 then
 		waveAt = time + WAVE_EVERY * (0.7 + 0.6 * math.random())
 	end
-	jump()
+	frame += 1
+	if frame % Detail.crowd() == 0 then
+		jump()
+	end
 	sinceLamps += dt
 	if sinceLamps >= LAMP_STEP then
 		sinceLamps = 0

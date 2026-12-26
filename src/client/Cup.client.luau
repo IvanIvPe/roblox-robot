@@ -1,6 +1,7 @@
 --!strict
 -- The board of a cup, for the players in it while they don't drive: who fights whom, who has won, and when it goes on. Large between the
--- fights, small in the corner while another fight of the cup runs, which one watches then. The server writes it (server/Cups).
+-- fights, small in the corner while another fight of the cup runs, which one watches then; on a phone only its first line is left then,
+-- the rest could not be read. The server writes it (server/Cups).
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -31,6 +32,8 @@ local TOP, BOX, ROW, STEP = 78, 182, 22, 60
 local LEAVE = 40
 -- The share of the screen that it takes, how large it may get, and how much smaller it is in the corner.
 local SHARE, SMALLEST, LARGEST, CORNER = 0.8, 0.5, 1.7, 0.5
+-- With touch: it fills the screen, with the button in the first line; and how large that line alone is.
+local FINGER_SHARE, FINGER_LINE, LINE_HEIGHT = 0.98, 0.76, 56
 -- The second press on "leave" has to come within this time.
 local SURE = 3
 -- Out of the mech, the camera of the arena starts after this time.
@@ -60,13 +63,14 @@ Draw.put(title, PAD, 10, 240, 32)
 local status = Draw.text(plate, 20, Draw.BLACK, GOLD)
 status.TextXAlignment = Enum.TextXAlignment.Right
 status.TextTruncate = Enum.TextTruncate.AtEnd
-Draw.put(status, 200, 12, WIDTH - 200 - PAD, 28)
 
+-- Everything but the first line.
+local body = Draw.frame(plate, 0, 0, WIDTH, HEIGHT)
 local between = (WIDTH - 2 * PAD - 3 * BOX) / 2
 local boxes: { { Box } } = {}
 for stage, word in STAGES do
 	local x = PAD + (stage - 1) * (BOX + between)
-	local head = Draw.text(plate, 14, Draw.BOLD, Draw.MIST)
+	local head = Draw.text(body, 14, Draw.BOLD, Draw.MIST)
 	head.Text = word
 	Draw.put(head, x, 50, BOX, 18)
 	boxes[stage] = {}
@@ -74,7 +78,7 @@ for stage, word in STAGES do
 	local step = STEP * 2 ^ (stage - 1)
 	for i = 1, 2 ^ (3 - stage) do
 		local y = TOP + (step - STEP) / 2 + (i - 1) * step
-		local frame = Draw.frame(plate, x, y, BOX, 2 * ROW + 4, Draw.NAVY)
+		local frame = Draw.frame(body, x, y, BOX, 2 * ROW + 4, Draw.NAVY)
 		Draw.corner(frame, 6)
 		local rows = {}
 		for k = 1, 2 do
@@ -92,11 +96,11 @@ for stage, word in STAGES do
 		boxes[stage][i] = { frame = frame, edge = Draw.border(frame, Draw.EMPTY, 2), rows = rows, live = live }
 		-- The line to the next stage.
 		if stage < 3 then
-			Draw.frame(plate, x + BOX + 2, y + ROW + 1, between - 4, 2, Draw.EMPTY)
+			Draw.frame(body, x + BOX + 2, y + ROW + 1, between - 4, 2, Draw.EMPTY)
 		end
 	end
 end
-local champion = Draw.text(plate, 22, Draw.BLACK, GOLD)
+local champion = Draw.text(body, 22, Draw.BLACK, GOLD)
 champion.TextXAlignment = Enum.TextXAlignment.Center
 champion.TextScaled = true
 Draw.put(champion, PAD + 2 * (BOX + between), TOP + 1.5 * STEP + 2 * ROW + 14, BOX, 26)
@@ -246,12 +250,28 @@ RunService.PreRender:Connect(function()
 	local small = not done and player:GetAttribute("MechRoom") ~= SHOW
 	Helm.board = not small
 	local size = gui.AbsoluteSize
-	local fits = math.min(size.X * SHARE / WIDTH, size.Y * SHARE / (HEIGHT + LEAVE + 10))
-	scale.Scale = math.clamp(fits, SMALLEST, LARGEST) * (if small then CORNER else 1)
-	plate.AnchorPoint = if small then Vector2.new(0, 1) else Vector2.new(0.5, 0.5)
-	-- The button hangs below the plate.
-	local below = (LEAVE + 20) * scale.Scale
-	plate.Position = if small then UDim2.new(0, 12, 1, -below) else UDim2.new(0.5, 0, 0.5, -below / 2)
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	body.Visible = not (small and touch)
+	plate.Size = UDim2.fromOffset(WIDTH, if body.Visible then HEIGHT else LINE_HEIGHT)
+	-- Between the title and the button's place, which is in the middle with touch.
+	local from = if touch then 396 else 200
+	Draw.put(status, from, 12, WIDTH - from - PAD, 28)
+	status.TextSize = if touch then 17 else 20
+	if touch then
+		local fits = math.min(size.X * FINGER_SHARE / WIDTH, size.Y * FINGER_SHARE / HEIGHT)
+		scale.Scale = math.clamp(fits, SMALLEST, LARGEST) * (if small then FINGER_LINE else 1)
+		plate.AnchorPoint = if small then Vector2.new(0.5, 1) else Vector2.new(0.5, 0.5)
+		plate.Position = if small then UDim2.new(0.5, 0, 1, -8) else UDim2.fromScale(0.5, 0.5)
+		Draw.put(out, 196, 8, 190, LEAVE)
+	else
+		local fits = math.min(size.X * SHARE / WIDTH, size.Y * SHARE / (HEIGHT + LEAVE + 10))
+		scale.Scale = math.clamp(fits, SMALLEST, LARGEST) * (if small then CORNER else 1)
+		plate.AnchorPoint = if small then Vector2.new(0, 1) else Vector2.new(0.5, 0.5)
+		-- The button hangs below the plate.
+		local below = (LEAVE + 20) * scale.Scale
+		plate.Position = if small then UDim2.new(0, 12, 1, -below) else UDim2.new(0.5, 0, 0.5, -below / 2)
+		Draw.put(out, WIDTH / 2 - 120, HEIGHT + 10, 240, LEAVE)
+	end
 	out.Visible = not done
 	local key = if UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
 		then "  [X]"
@@ -259,7 +279,8 @@ RunService.PreRender:Connect(function()
 			Enum.KeyCode.ButtonB
 		)}]`
 		else ""
-	outText.Text = (if os.clock() < sureUntil then "PRESS AGAIN TO LEAVE" else "LEAVE THE CUP") .. key
+	local again = if touch then "SURE? PRESS AGAIN" else "PRESS AGAIN TO LEAVE"
+	outText.Text = (if os.clock() < sureUntil then again else "LEAVE THE CUP") .. key
 end)
 
 gui.Parent = player:WaitForChild("PlayerGui")

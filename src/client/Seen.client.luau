@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Models = require(script.Parent:WaitForChild("Models"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Detail = require(Shared:WaitForChild("Mech"):WaitForChild("Detail"))
 local Field = require(Shared:WaitForChild("Mech"):WaitForChild("Field"))
 local mech = require(Shared:WaitForChild("Mech")) :: any
 
@@ -40,6 +41,7 @@ local function add(state: Instance)
 		return
 	end
 	local model = template:Clone()
+	Detail.trim(model, state:GetAttribute("Driver") == player.UserId)
 	for name, value in state:GetAttributes() do
 		model:SetAttribute(name, value)
 	end
@@ -55,6 +57,12 @@ local function add(state: Instance)
 	CollectionService:AddTag(model, mech.TAG)
 	model.Parent = workspace
 end
+
+Detail.changed.Event:Connect(function()
+	for state, model in shown do
+		Detail.trim(model, state:GetAttribute("Driver") == player.UserId)
+	end
+end)
 
 -- The cover `model` stands on the map (client/Arena/Covers); `state` says how it is in this fight.
 local function cover(state: Instance, model: any)

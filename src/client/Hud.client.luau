@@ -1,13 +1,15 @@
 --!strict
 -- The health, the shield and the power of two mechs at the top of the screen while they fight, the countdown and the words of the round
--- in the middle. Whoever drives has the own mech on the left, and on the right the enemy that was under the crosshair last. All others
+-- in the middle; on a phone they are beside the buttons of Roblox, where nothing else fits. Whoever drives has the own mech on the left, and on the right the enemy that was under the crosshair last. All others
 -- have a small bar below: friends on the left, enemies on the right.
 
 local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Mech = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mech")
 local Fight = require(Mech:WaitForChild("Fight"))
@@ -24,6 +26,8 @@ local GHOST, EMPTY = Color3.fromRGB(255, 236, 190), Color3.fromRGB(255, 70, 60)
 local FROST, FIRE = Color3.fromRGB(150, 230, 255), Color3.fromRGB(255, 150, 60)
 local WIDTH, MIDDLE = 300, 64
 local PIP_STEP = 27
+-- With touch: how much larger the names are written (everything is smaller there), and the air around the bars.
+local LARGER, AIR = 1.2, 6
 -- Seconds from the knockout until the winner is named.
 local NAMED = 2.2
 local GOLD = Color3.fromRGB(255, 208, 70)
@@ -371,6 +375,43 @@ local function victory(list: { Model }): string
 	return `{table.concat(names, " & ")} {if #names > 1 then "WIN" else "WINS"}`
 end
 
+-- Where the bars are: in the middle under the bar of Roblox, or in it with touch.
+local placedFor = ""
+local function fit()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local screen = workspace.CurrentCamera.ViewportSize
+	local free = GuiService.TopbarInset
+	local now = `{touch} {screen} {free.Min} {free.Max}`
+	if now == placedFor then
+		return
+	end
+	placedFor = now
+	local wide = 2 * WIDTH + MIDDLE
+	local x, y = 0, 6
+	if touch and free.Width > 0 then
+		scale.Scale = math.min((free.Width - 2 * AIR) / wide, 1)
+		local half = wide * scale.Scale / 2 + AIR
+		-- In the middle of the screen if there is room for that.
+		x = math.clamp(screen.X / 2, free.Min.X + half, math.max(free.Max.X - half, free.Min.X + half)) - screen.X / 2
+		y = AIR / 2 - free.Height
+	else
+		scale.Scale = math.min(screen.X * 0.5 / wide, 1)
+	end
+	top.Position = UDim2.new(0.5, x, 0, y)
+	line.Position = UDim2.new(0.5, 0, 0, if touch then 30 else 100)
+	-- With touch it is on the round button, and here a small button would lie over it.
+	left.special.Visible = not touch
+	for i, friend in friends do
+		-- With touch the small buttons are at the left: nearer to the middle.
+		friend.box.Position = UDim2.fromOffset(if touch then WIDTH - SMALL_WIDTH else 0, 90 + (i - 1) * SMALL_STEP)
+	end
+	for _, each in { left, right } do
+		each.name.TextSize = if touch then 16 * LARGER else 16
+		each.special.TextSize = if touch then 14 * LARGER else 14
+		each.state.TextSize = each.special.TextSize
+	end
+end
+
 local function waves(): boolean
 	return ReplicatedStorage:GetAttribute("MechGame") == "waves"
 end
@@ -539,8 +580,7 @@ local function update(dt: number)
 	-- Both are written in the same place.
 	title.Visible = not noted
 	line.Text = if noted then note else ""
-	local camera = workspace.CurrentCamera
-	scale.Scale = math.min(camera.ViewportSize.X * 0.5 / (2 * WIDTH + MIDDLE), 1)
+	fit()
 	-- Between the small bars there is less room for the note.
 	local narrow = friends[1].box.Visible or enemies[1].box.Visible
 	line.Size = if narrow

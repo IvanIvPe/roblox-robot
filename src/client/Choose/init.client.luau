@@ -493,6 +493,10 @@ local function chooseMap(id: string)
 	refresh()
 end
 
+local function nextMode()
+	choose((table.find(Modes.list, playing()) or 1) % #Modes.list + 1)
+end
+
 local function nextMap()
 	-- After the last one the random one again.
 	local index = table.find(Maps.list, Maps.byId[place()]) or 0
@@ -684,6 +688,7 @@ end
 
 function hints()
 	local input = UserInputService.PreferredInput
+	panel:fingers(input == Enum.PreferredInput.Touch)
 	if input == Enum.PreferredInput.Gamepad then
 		local left, right = padKey(Enum.KeyCode.ButtonL1), padKey(Enum.KeyCode.ButtonR1)
 		panel:hints(
@@ -873,6 +878,8 @@ panel = Panel.new({
 		choose(table.find(Modes.list, Modes.byId[id]) or 1)
 	end,
 	map = chooseMap,
+	nextMode = nextMode,
+	nextMap = nextMap,
 	rival = press,
 	leave = leaveLobby,
 	fight = fight,
@@ -921,9 +928,7 @@ end)
 action("Tab", { Key.C, Key.ButtonL2 }, function()
 	choosePlayers(not players)
 end)
-action("Game", { Key.M, Key.ButtonL3 }, function()
-	choose((table.find(Modes.list, playing()) or 1) % #Modes.list + 1)
-end)
+action("Game", { Key.M, Key.ButtonL3 }, nextMode)
 action("Map", { Key.B, Key.ButtonR3 }, nextMap)
 action("Paint", { Key.F, Key.ButtonY }, nextPaint)
 action("Unlock", { Key.R, Key.ButtonR2 }, unlock)

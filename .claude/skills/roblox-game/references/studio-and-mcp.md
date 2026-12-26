@@ -39,7 +39,7 @@
 - `screen_capture` times out though the window is open → the computer is locked (`LogonUI` runs), and no frame is drawn → tests still
   run; for looks, return size, CFrame, colour and shape of the parts as text and draw them with a small ray caster outside Studio.
 - After a teleport wait for streaming before taking a picture.
-- The simulated device (`StudioDeviceSimulatorService`, from Client too) stays set after the test: `StopSimulationAsync` when done. For a
+- The simulated device (`StudioDeviceSimulatorService`, from Client too) stays set after the test: `StopSimulationAsync` when done. In a test with several players set it in the window of each client; from Edit it does not reach them. For a
   sharp picture use `SetScalingModeAsync(FitToWindow)`. That mode is **the owner's setting and is kept forever**: read it first, put it back.
 - Mouse input takes the numbers of `AbsolutePosition + AbsoluteSize / 2` as they are, without the top inset. Read them after the opening
   animation and right before the click: another size of the window moves everything.

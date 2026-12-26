@@ -65,6 +65,9 @@ a brand.
 - Hints show the right key for each device: "E", a button picture, "Tap".
 - Keys that Roblox or players already use: Tab, /, `, 0-9, Shift, Escape.
 - Holding is easier than fast clicking. For a low-effort game holding (or a switch) is the main input.
+- A fight in third person on a phone (robot game, 2026-12): one thumb walks, the other one fights, none is left for the camera → it follows the enemy, and a finger that moves on a fight button turns it. The camera looks past the
+  shoulder, so "up" slips past a close enemy → turn the walking straight at it.
+- `Player.DevTouchCameraMode` can be written only on the server; the default "Follow" turns the camera with every step to the side → `Classic`. `Path2D.Transparency` can't be written by a game → dim its colour (2026-12).
 
 ## A button or prompt that does nothing
 

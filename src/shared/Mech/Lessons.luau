@@ -10,6 +10,8 @@ export type Step = {
 	command: string?,
 	-- To be held, not pressed.
 	hold: boolean?,
+	-- What the thumbs do for it on a phone, where no key can be named.
+	thumb: string?,
 	-- An arrow shows where the enemy is.
 	arrow: boolean?,
 }
@@ -18,12 +20,12 @@ local Lessons = {}
 
 Lessons.list = {
 	{ id = "open", text = "OPEN YOUR CANNON", command = "Cannon" },
-	{ id = "shoot", text = "AIM AND SHOOT", command = "Attack", arrow = true },
+	{ id = "shoot", text = "AIM AND SHOOT", command = "Attack", arrow = true, thumb = "DRAG" },
 	{ id = "close", text = "CLOSE THE CANNON", command = "Cannon" },
 	{ id = "boost", text = "BOOST TO ANY SIDE", command = "Boost" },
-	{ id = "walk", text = "WALK TO THE ENEMY", arrow = true },
+	{ id = "walk", text = "WALK TO THE ENEMY", arrow = true, thumb = "LEFT THUMB" },
 	{ id = "punch", text = "PUNCH!", command = "Attack", arrow = true },
-	{ id = "shield", text = "RAISE YOUR SHIELD", command = "Shield", hold = true },
+	{ id = "shield", text = "RAISE YOUR SHIELD", command = "Shield", hold = true, thumb = "HOLD" },
 	{ id = "power", text = "USE YOUR POWER", command = "Power" },
 } :: { Step }
 

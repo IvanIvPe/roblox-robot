@@ -27,6 +27,8 @@ local HEIGHT, PAD, GAP = 64, 14, 14
 local PRAISE = 0.7
 -- The arrow stands this high over the enemy, and this far from the edge of the screen when the enemy is not on it.
 local OVER, EDGE = 54, 90
+-- With touch it is smaller, and stays out of the way of the plate.
+local SMALL_ARROW, SMALL_EDGE = 0.5, 60
 local POP = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
 local gui = Instance.new("ScreenGui")
@@ -36,8 +38,10 @@ gui.IgnoreGuiInset = true
 gui.DisplayOrder = 5
 gui.Enabled = false
 
--- How far down the plate is; in the cockpit it must not lie on the desk.
+-- How far down the plate is; in the cockpit it must not lie on the desk. With touch the thumbs are down there, so it is under the
+-- health bars, in pixels, and smaller; it waits until the big words of the start are gone.
 local HIGH, OVER_DESK = 0.78, 0.66
+local UNDER, SMALLER, WAITS = 106, 0.72, 1.3
 local plate = Draw.frame(gui, 0, 0, 0, HEIGHT, Draw.INK)
 plate.AnchorPoint = Vector2.new(0.5, 0.5)
 plate.Position = UDim2.fromScale(0.5, HIGH)
@@ -90,6 +94,16 @@ arrow.Size = UDim2.fromOffset(110, 110)
 arrow.TextXAlignment = Enum.TextXAlignment.Center
 arrow.Text = "▼"
 arrow.Visible = false
+local arrowScale = Instance.new("UIScale")
+arrowScale.Parent = arrow
+
+local touch = false
+
+local function pop()
+	local usual = if touch then SMALLER else 1
+	scale.Scale = 0.8 * usual
+	TweenService:Create(scale, POP, { Scale = usual }):Play()
+end
 
 local good, over = Sounds.around("Pick"), Sounds.around("Unlock")
 
@@ -122,14 +136,16 @@ local function draw(id: string)
 		local step = Lessons.list[Lessons.index[id]]
 		local input = UserInputService.PreferredInput
 		local key: string?
-		if step.command then
+		if input == Enum.PreferredInput.Touch then
+			key = step.thumb
+		elseif step.command then
 			key = Keys.of(Commands.byName[step.command], true)
 		elseif input == Enum.PreferredInput.KeyboardAndMouse then
 			key = "W A S D"
 		elseif input == Enum.PreferredInput.Gamepad then
 			key = "Left stick"
 		end
-		write(if key and step.hold then `Hold {key}` else key, step.text)
+		write(if key and step.hold and not touch then `Hold {key}` else key, step.text)
 	end
 	local index = Lessons.index[id]
 	dots.Visible = index ~= nil
@@ -157,8 +173,7 @@ local function change(id: string?)
 			draw(id)
 		end
 	end
-	scale.Scale = 0.8
-	TweenService:Create(scale, POP, { Scale = 1 }):Play()
+	pop()
 end
 
 -- Over the enemy, or at the edge of the screen on the side where the enemy is.
@@ -177,14 +192,19 @@ local function point()
 	arrow.Visible = true
 	local camera = workspace.CurrentCamera
 	local size = camera.ViewportSize
+	local edge, high = EDGE, EDGE + 40
+	if touch then
+		edge, high = SMALL_EDGE, UNDER + 70
+	end
+	arrowScale.Scale = if touch then SMALL_ARROW else 1
 	local bob = math.sin(os.clock() * 6) * 6
 	local at, visible = camera:WorldToViewportPoint(place + Vector3.yAxis * OVER)
-	if visible and at.X > EDGE and at.X < size.X - EDGE then
-		arrow.Position = UDim2.fromOffset(at.X, math.clamp(at.Y, EDGE + 40, size.Y - EDGE) + bob)
+	if visible and at.X > edge and at.X < size.X - edge then
+		arrow.Position = UDim2.fromOffset(at.X, math.clamp(at.Y, high, math.max(size.Y - edge, high)) + bob)
 		arrow.Rotation = 0
 	else
 		local right = camera.CFrame:PointToObjectSpace(place).X > 0
-		arrow.Position = UDim2.fromOffset(if right then size.X - EDGE + bob else EDGE - bob, size.Y * 0.45)
+		arrow.Position = UDim2.fromOffset(if right then size.X - edge + bob else edge - bob, size.Y * 0.45)
 		arrow.Rotation = if right then -90 else 90
 	end
 end
@@ -201,21 +221,32 @@ RunService.PreRender:Connect(function()
 	local praises = os.clock() < praiseUntil
 	if praised and not praises and shown then
 		draw(shown)
-		scale.Scale = 0.8
-		TweenService:Create(scale, POP, { Scale = 1 }):Play()
+		pop()
 	end
 	praised = praises
-	gui.Enabled = (shown ~= nil or praises) and not Helm.choosing
+	-- The words of the start are where the plate is with touch.
+	local start = (ReplicatedStorage:GetAttribute("MechStart") :: number?) or 0
+	local waits = touch and Helm.model ~= nil and workspace:GetServerTimeNow() < start + WAITS
+	gui.Enabled = (shown ~= nil or praises) and not Helm.choosing and not waits
 	if gui.Enabled then
-		plate.Position = UDim2.fromScale(0.5, if Helm.cockpit and Helm.model then OVER_DESK else HIGH)
-		local bottom = plate.Position.Y.Scale * gui.AbsoluteSize.Y + HEIGHT / 2 + 12
-		dots.Position = UDim2.new(0.5, 0, 0, bottom)
+		if touch then
+			plate.Position = UDim2.new(0.5, 0, 0, UNDER)
+			dots.Position = UDim2.new(0.5, 0, 0, UNDER + HEIGHT * SMALLER / 2 + 8)
+		else
+			plate.Position = UDim2.fromScale(0.5, if Helm.cockpit and Helm.model then OVER_DESK else HIGH)
+			local bottom = plate.Position.Y.Scale * gui.AbsoluteSize.Y + HEIGHT / 2 + 12
+			dots.Position = UDim2.new(0.5, 0, 0, bottom)
+		end
 		point()
 	end
 end)
-UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+local function device()
+	touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	scale.Scale = if touch then SMALLER else 1
 	if shown and not praised then
 		draw(shown)
 	end
-end)
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(device)
+device()
 gui.Parent = player:WaitForChild("PlayerGui")

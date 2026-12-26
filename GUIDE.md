@@ -33,6 +33,7 @@ Read this before searching the code.
 | `src/shared/Mech/Helm.luau` | On the driver's client: what the driver wants now. `Drive` and `Puppet` write and read it |
 | `src/shared/Mech/Puppet.luau` | Client: runs Pilot and Motion for one model, sets the joints every frame, tells Effects what happens |
 | `src/shared/Mech/Effects.luau` | Client: what one mech does around itself (light, bolt, sparks, electricity, dust, smoke, blowing up), with sound and shaking |
+| `src/shared/Mech/Detail.luau` | **What a weak device does not draw**: three levels for lines, lights, dust, weather and audience. `client/Frames` chooses the level |
 | `src/shared/Mech/Glow.luau` | How strongly Neon glows, on the robots and in the arena: the one place to make it weaker or stronger |
 | `src/shared/Mech/Burst.luau` | Client: dust, lumps, rings, sparks that bounce, arcs of electricity and burnt places, from a fixed number of parts that are used again |
 | `src/shared/Mech/Sounds.luau` | All sounds in one list: id, start, volume, speed; the listener with the limiter |
@@ -74,13 +75,16 @@ Read this before searching the code.
 | `src/server/Cockpit.luau` | Getting in and out, one for each player who fights: the driver, the hidden character |
 | `src/client/Choose/` | The screen where the player chooses: `init` (keys, camera, asks the server), `Stage` (the hangar, 3000 studs up, only on this client), `Panel` (the words and buttons), `Rivals` (the list of players and the lobby), `Colors` (points and paints), `Draw` (what all are drawn with) |
 | `src/client/Seen.client.luau` | **Shows the one fight this player sees**: makes the robots of it, copies its state for all other client scripts, hides players who are in other fights |
+| `src/client/Buttons/` | `init` (the buttons, keys and gamepad of a fight), `Round` (one round button under the thumb), `Icons` (their signs, drawn with lines). See "On a phone" |
+| `src/client/Frames.client.luau` | Counts frames in a fight and lowers the level of `Detail` on a device that is too slow |
+| `src/client/Between.client.luau` | A mech that comes between the camera and the own one is see-through |
 | `src/client/People.luau` | The other players as the server says it: what they do, what a press on them does; asks the server (`wish`) |
 | `src/client/Invite.client.luau` | The plate "X CHALLENGES YOU" with yes and no |
 | `src/client/Cup.client.luau` | The board of the cup, for its players who don't drive right now: big between the fights, small in the corner while they see another fight of it |
 | `src/client/Tags.client.luau` | The signs over the heads when more than two mechs fight: green for friends, red for enemies |
 | `src/client/Models.luau` | The four robots of the server, once they have arrived completely |
 | `src/client/Mine.luau` | The own save as the server said it last, for everything on the screen that needs it |
-| `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Buttons` (buttons, keys, gamepad), `Keys` (what the keys are called), `Lesson` (the training on the screen, and the way to the first paint), `Drive` (camera, crosshair and the wishes of the driver), `Watch` (the camera of a player who watches), `Letters` (text whose letters shake), `Cabin` (the view from inside: puts the cabin in front of the camera; `Displays` the three screens, `Clear` hides own pieces in front of the crosshair) |
+| `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Keys` (what the keys are called), `Lesson` (the training on the screen, and the way to the first paint), `Drive` (camera, crosshair and the wishes of the driver), `Watch` (the camera of a player who watches), `Letters` (text whose letters shake), `Cabin` (the view from inside: puts the cabin in front of the camera; `Displays` the three screens, `Clear` hides own pieces in front of the crosshair) |
 | `src/client/Arena/` | The arena comes alive: `Map` (puts the map of the fight one sees into the world), `Weather` (snow, embers), `Story` (tells the others what happens in the fight), `Covers` (makes the covers of the map; plates fly off), `Crowd` (audience and lights), `Screens`, `Board` (what the leaderboards show), `Noise` (the audience and the horn), `View` (the camera of a player on foot stays inside) |
 | `publish/` | For the page of the game: icon, thumbnails, and `OBJAVA.md` with name, description, the owner's steps. The film is `captures/promo-video.mp4` (not in git) |
 
@@ -356,6 +360,26 @@ The owner asked for new maps with a choice and "random" (2026-12-25); the four a
   15 studs in front of that.
 - Not used: Roblox's Server Authority mode. It changes the settings of the whole game, and the mech has to fit into Snow Dig.
 
+## On a phone
+
+Built on 2026-12-26 (phase 15); the details were picked by Claude and can be changed. Everything asks `PreferredInput`, so a tablet gets it too, and it changes at once when somebody plugs in a mouse.
+
+- **Right thumb**: round buttons, the big one is punch or shot. Their places are `ROUNDS` in `Buttons`, measured for 667 x 375; on a bigger screen they grow, but more slowly than it.
+  A command needs `short` in `Commands` for the word and a sign in `Icons`. What is not for fighting is small at the top left. "Get out" has to be pressed twice there ("Sure?").
+- Holding punch or shot goes on with it, 4 commands a second, on all devices. The server has a rate of its own for `Attack` and ignores one that comes while the cannon charges and another one waits.
+- **The camera follows the enemy** (`chase` in `Drive`), so one thumb walks and the other one fights. It takes only an enemy within 60 degrees, or anywhere while punch is held. A finger
+  on the free screen or moving on any round button turns it (`Helm.drag`); 0.35 s later it follows again. The angles count from the point the camera turns around: from the camera itself it was
+  content with an enemy between itself and the own mech.
+- **Walking nearly at a close enemy is walking straight at it** (`straight` in `Drive`, only with touch). The camera looks past the shoulder; before that rule the mech slipped past the enemy within
+  3 s and lost it. After it: 560 frames beside an enemy with the thumb up, never more than 30 degrees off.
+- The bars are in the bar of Roblox, beside its buttons (`fit` in `Hud`, `GuiService.TopbarInset`), the tabs of the choice screen too when they fit there. Game and map are one button each there, a press takes the next one.
+- An open chat lies over the small buttons at the top left, never over those for fighting.
+- **What is drawn** (`Detail`): nearly all draw calls are the mechs, 165 for one, 60 of them its dark lines; the whole arena has 35. A phone starts with level 1 (no lines on small pieces: in the same picture of a duel 394 draw calls became 314).
+  Fewer than 40 frames a second over 5 s of a fight: level 2 (no lines, no small lights, no weather, less dust). It never goes back up. Lights are hidden, not destroyed: `Effects` waits for some of
+  them, and a mech without them stood still for ever.
+- Facts about Roblox (2026-12): a script in a game may not write `Path2D.Transparency`, only its colour; `Player.DevTouchCameraMode` can be written only by the server (`join` in `Demo.server`), and the usual one, "Follow",
+  turns the camera with every step to the side.
+
 ## Testing
 
 1. `rojo serve default.project.json` (port 34873). In the plugin type **34873** and connect: it must say `roblox-robot`.
@@ -377,7 +401,7 @@ The owner asked for new maps with a choice and "random" (2026-12-25); the four a
    Edit. A playing `AudioPlayer` proves nothing: ours all played while nobody could hear them.
 
 7. Several players, from Edit: `game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(2, "x")` opens a server and two clients, each about 2 GB
-   of memory. For a slow connection set `settings().Network` in the window of that client only, and put it back afterwards.
+   of memory. Each of them becomes a phone with `StudioDeviceSimulatorService:SetDeviceAsync("iphone_7")` in its own window (Client); set in Edit it does not reach them. For a slow connection set `settings().Network` in the window of that client only, and put it back afterwards.
 
 Tried in Studio with one player, keyboard: duels, a driven fight with all weapons, knocked out while driving, getting out and dying in the
 middle of a fight, taking over during a duel, 400 nonsense messages, a punch command every frame (4 punches in 6 s). 60 frames per second
@@ -402,7 +426,7 @@ The cockpit (2026-12-25), one and two real clients: all four robots inside with 
 one is inside, V back and forth, getting out, the choice screen opened from inside, the view remembered in the next test; 60 frames per second, no frame over 27 ms.
 The real stores: `StoreCheck` passes, a score arrives in the ordered store.
 A match to 3 won rounds with two real clients (3:0, then the rematch), the winner in the cockpit all the time.
-Not tried: a match that goes to the fifth round, touch and gamepad in a fight and on the choice screen (no phone tests, the owner's wish), more than three players, two people who really play against
+Not tried: a match that goes to the fifth round, a gamepad in a fight and on the choice screen, more than three players, two people who really play against
 each other, a published game. "Allow Mesh / Image APIs"
 is on in "Robot Fight"; a place where it is off builds no robot.
 Computer or player (2026-12-25), three and four real clients, by keys: a challenge accepted, refused, not answered, asked again too early, and both asking each other; a lobby
@@ -417,6 +441,9 @@ was signed out: more than one player in any of the new games, the small board of
 The maps (2026-12-25), one real client, partly by keys, partly by a script that fights: a duel on each of the four, 2 vs 2 on lava, two waves on ice, a cup whose second fight was on another map, six random ones in
 a row, watching the fight of the computers through a change of map, covers that break and come back, the cockpit with its radar, a lobby with the map changed by its host, 13 nonsense maps. 60 frames per second on every map, in a fight nearly always under 25 ms.
 On 2026-12-26 in a local place: the change into each of the four maps, measured; the camera looking steeply up, on Orbit; and two real clients in a lobby (the guest sees the map, only the host changes it, both fight on it).
+Phones (2026-12-26), only the simulator of Studio, with real touch input: on iphone_7 the training, the choice screen, a duel, 2 vs 2, the first fight of a cup with its big board, the cockpit, on foot and watching; the fight
+and the choice screen on iphone_16_pro, ipad_10th_generation and samsung_galaxy_a06, only a fight on ipad_pro_M5_13in and samsung_galaxy_a16; a computer afterwards as before. Two phones at once: a challenge, YES with a finger, a
+duel, 40 s without a touch. Level 2 with all four robots, also in a new fight. **Not tried: a real phone**, so nobody knows its speed, its memory or how it feels in the hands; the small board of a cup.
 Not tried: that the chosen `Map` comes back after joining again. Studio got HTTP 401 from the data stores, so nothing was loaded or saved at all.
 The place "Robot Fight" showed no 3D at all in Studio since the evening of 2026-12-25, only the UI; the reason is not known. The same code in a local place draws everything:
 `rojo build default.project.json -o <file>.rbxl`, open that file. There is no saving there, but robots, maps and several players work.

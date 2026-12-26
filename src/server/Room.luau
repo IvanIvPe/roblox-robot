@@ -808,6 +808,9 @@ function Room.command(self: Room, player: Player, name: string, wish: unknown)
 		act(self, fighter, player, wish)
 		fighter:publish()
 		return
+	elseif name == "Attack" and fighter.later and fighter:charging() then
+		-- The next shot of whoever holds the button must not push out what was asked for meanwhile.
+		return
 	end
 	fighter:after(function()
 		-- It may have waited for the shot, and the mech is gone or somebody has got out.
