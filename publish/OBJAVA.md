@@ -91,12 +91,7 @@ Zato je redosled: prvo 16+ i prijatelji, bez plaćanja, pa odluka o ostalima kad
 
 1. [x] U Studiju: Experience Settings > Security > **Enable Studio Access to API Services** (uključeno 25.12.2026).
 2. [x] Provera pravog čuvanja: prošla, i tabela najboljih se upisuje (25.12.2026). Baza odgovara i 26.12.2026.
-3. [ ] Obriši ostatke Snow Dig igre iz ovog mesta. Oni bi radili i u objavljenoj igri:
-   - `ServerScriptService.Server` (skripta i 37 delova: kopanje, jaja, selo, prodavnica, božićni događaj)
-   - `StarterPlayer.StarterPlayerScripts.Client` (skripta i 39 delova: ekrani i ljubimci iz Snow Dig-a)
-   - `ServerStorage.UnitTest` (43 dela: provere iz Snow Dig-a)
-
-   Ostaju: `MechServer`, `MechClient`, `Shared`, `Baseplate`, `SpawnLocation` i sve u Lighting. Igra bez ta tri ostatka radi, probano u posebnom mestu.
+3. [x] Ostaci Snow Dig igre (`ServerScriptService.Server`, `StarterPlayerScripts.Client`, `ServerStorage.UnitTest`) su obrisani iz mesta 26.12.2026. Važi tek kad sačuvaš mesto: Ctrl+S.
 4. [ ] Podešavanja iz tabele iznad.
 5. [ ] Ctrl+S u Studiju, pa File > Publish to Roblox.
 6. [ ] Creator Hub: naziv, opis, ikonica, slike, snimak.
