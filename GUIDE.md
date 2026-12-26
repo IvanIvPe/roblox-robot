@@ -87,7 +87,7 @@ Read this before searching the code.
 | `src/client/Mine.luau` | The own save as the server said it last, for everything on the screen that needs it |
 | `src/client/` | `Mechs` (every model tagged `Mech` gets a Puppet), `Hud` (health, energy, wins, the words of a round), `Keys` (what the keys are called), `Lesson` (the training on the screen, and the way to the first paint), `Drive` (camera, crosshair and the wishes of the driver), `Watch` (the camera of a player who watches), `Letters` (text whose letters shake), `Cabin` (the view from inside: puts the cabin in front of the camera; `Displays` the three screens, `Clear` hides own pieces in front of the crosshair) |
 | `src/client/Arena/` | The arena comes alive: `Map` (puts the map of the fight one sees into the world), `Weather` (snow, embers), `Story` (tells the others what happens in the fight), `Covers` (makes the covers of the map; plates fly off), `Crowd` (audience and lights), `Screens`, `Board` (what the leaderboards show), `Noise` (the audience and the horn), `View` (the camera of a player on foot stays inside) |
-| `publish/` | For the page of the game: icon, thumbnails, and `OBJAVA.md` with name, description, the owner's steps. The film is `captures/promo-video.mp4` (not in git) |
+| `publish/` | For the page of the game: icon, thumbnails, and `OBJAVA.md` with name, description, the owner's steps. The film is `captures/promo-video.mp4`, its raw takes and scripts are in `captures/film/` (both not in git) |
 
 ## How it works
 
@@ -467,3 +467,8 @@ Pictures and film for the page: a LocalScript in Play that fights by itself (`He
 must be put back before each frame, or the mech turns to the film camera. Screens can't be hidden with `Enabled`, the game switches them on again: take the ScreenGuis out of PlayerGui. Usual paint for everybody:
 set `Paint` on the folders in `MechRooms` on the server. Write another name over the player's name on the big screens. Start filming when the mechs are less than 40 studs apart, or a cover stands in the picture. Then `video_capture`,
 ffmpeg for single frames (thumbnails) and cuts. A cannon never points straight at the viewer in an icon or thumbnail: Roblox forbids it for firearms.
+The film of 2026-12-26 is staged, not played: in the local test place the brains of the two mechs were switched off and a list of orders with times (`captures/film/stage.luau`) moved them, so that every hit falls on
+the beat of the music (80 beats a minute, a hit each 1.5 s) and every cut on a beat. `captures/film/build.py` puts it together: one piece of music over all cuts, the effects of each take under it with tails that ring
+over the cut. The first film had a separate sound for each clip, faded to silence, and cuts in the middle of punches: the owner heard and saw that at once. Lessons: place the mechs 3 s before a take (they crouch
+after a teleport); look up the covers of the map before choosing the camera; `execute_luau` puts the camera type back, so change it with `task.delay`; after a change of the sound measure with `sync.py`
+that the music is still where the picture needs it (ffmpeg lost `adelay` after `acrossfade` inside a big graph, and nothing complained). Keep the film under 30 s: Roblox's page names no limit, other sources do.

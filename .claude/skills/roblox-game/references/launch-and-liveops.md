@@ -18,7 +18,8 @@ Manage access. A friend who can't join is usually this switch, or the age.
 - **Thumbnails** 1920 x 1080, under 3 MB, 16:9. A custom one is required to appear on Home. Keep 2-5 active for the home page, Roblox shows each player the one that works for
   them. Leave the bottom edge empty, the player count covers it.
 - Large faces, one action, bright, readable at the size of a stamp. Our first pictures were wide views without action; we replaced them. Let the numbers in the Home Page tab decide, not taste.
-- **Video:** real gameplay only, no voice, no lyrics, no claims; 3 uploads a month, rejected ones count.
+- **Video:** real gameplay only, no voice, no lyrics, no claims; 3 uploads a month, rejected ones count. Music from Roblox's own catalog is allowed (2026-12). One piece of music over the whole
+  film, cuts and hits on its beat, effects under it; never a separate faded sound per clip. Stay under 30 s: the docs name no limit, other sources do `[C]`.
 - **Icon** 512 x 512: one character, one object, no text.
 - Pictures, name and text show what is really in the game. Misleading or copied ones reduce how often it is shown.
 - Pass and badge pictures are cut to a circle.

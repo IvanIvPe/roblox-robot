@@ -51,7 +51,7 @@ G – choose a robot and who to fight
 |---|---|
 | `publish/icon.png` (512 x 512) | Icon |
 | `publish/thumbnail-1-inferno.jpg` do `thumbnail-6-cannon.jpg` (1920 x 1080) | Thumbnails, ovim redom. Uključi ih 2 do 5 i za početnu stranu (Home Page): Roblox onda svakom igraču sam bira najbolju |
-| `captures/promo-video.mp4` (1920 x 1080, 25 s) | Video. Besplatno je, ali su dozvoljena samo 3 slanja mesečno, i odbijeni se broje. Roblox ga prvo pregleda. Zvuk je iz igre i licenciran je samo za Roblox: za YouTube ili TikTok stavi drugi zvuk |
+| `captures/promo-video.mp4` (1920 x 1080, 29,6 s, 26 MB) | Video. Besplatno je, ali su dozvoljena samo 3 slanja mesečno, i odbijeni se broje. Roblox ga prvo pregleda. Muzika je "Fear the Machines (a 30)" iz Roblox prodavnice zvukova (broj 1837761069, APMOfficial), a Roblox dozvoljava muziku iz svog kataloga u snimku za stranu igre, bez reči. Za YouTube ili TikTok to nije potvrđeno: tamo stavi drugu muziku |
 
 Sve je snimljeno u samoj igri, samo bez dugmadi na ekranu.
 
