@@ -457,3 +457,10 @@ The place "Robot Fight" showed no 3D at all in Studio since the evening of 2026-
 When the computer is locked, Studio draws nothing: no `PreRender`, a view of 1x1, keys don't arrive. The server side and `Heartbeat` run.
 Play that was asked for while the last test still closes hangs in the MCP tool (`Start play hasn't finished yet`); `StudioTestService:ExecutePlayModeAsync("x")` from Edit starts it anyway.
 If test windows stay at "Loading" and the log says 401, Studio has lost its login: the owner has to sign in again. Playing alone in the open window still works then, without saves and sounds.
+Getting ready to publish (2026-12-26), a local place: two real clients, all punches in range landed, with 200 ms on one of them 14 of 14; one new player through the training (35 s), the first win and the
+first paint; a duel on the city, 2 vs 2 on ice, waves on lava, a cup on orbit: 60 frames per second, worst frame 81 ms, nothing in the console. The players were scripts.
+
+Pictures and film for the page: a LocalScript in Play that fights by itself (`Helm.move`, the events in `MechDemo`) and lays its own camera over the game's one in a render step after `Last`; the game's camera
+must be put back before each frame, or the mech turns to the film camera. Screens can't be hidden with `Enabled`, the game switches them on again: take the ScreenGuis out of PlayerGui. Usual paint for everybody:
+set `Paint` on the folders in `MechRooms` on the server. Write another name over the player's name on the big screens. Start filming when the mechs are less than 40 studs apart, or a cover stands in the picture. Then `video_capture`,
+ffmpeg for single frames (thumbnails) and cuts. A cannon never points straight at the viewer in an icon or thumbnail: Roblox forbids it for firearms.

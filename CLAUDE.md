@@ -75,7 +75,8 @@ here (not only in the local memory) and commit.
   13. game modes: duel, 2 vs 2, waves and a cup, each against the computer or with players in a lobby (level: high).
   14. maps: city, ice, lava, orbit, with a choice and "random" (level: high).
   15. mobile support: buttons for the thumb, a camera that follows the enemy, less to draw on weak phones (level: high).
-  All fifteen are done (2026-12-26). The real data stores were tried too: the owner has switched on Studio API access.
+  16. getting ready to publish: all games checked again, new pictures and film, settings, the list of what has to go from the place (level: high).
+  All sixteen are done (2026-12-26); the owner's steps are in `publish/OBJAVA.md`. The real data stores were tried too: the owner has switched on Studio API access.
 - A match between players is won with 3 rounds (owner, 2026-12-25).
 - Every robot has a quick boost to any side (Space); how many, how fast and how far depends on the robot (owner's wish, 2026-12-25).
 - The rules of the game modes and of the maps were picked by Claude and are in `GUIDE.md`, chapters "The games" and "The maps"; the owner can change them.
