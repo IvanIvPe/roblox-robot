@@ -1,6 +1,6 @@
 # Objava igre
 
-Stanje 26.12.2026: igra je objavljena (verzija 100, 12:04) i otvorena za igrače 16+, ali na stranici još stoji ime „Robot Fight“ i nema opisa, ikonice, slika, snimka ni popunjenog upitnika.
+Stanje 26.12.2026: igra je objavljena (verzija 100, 12:04) i otvorena za igrače 16+. Naziv, opis, ikonica i šest slika su na stranici. Fale snimak i upitnik.
 
 ## Naziv
 
@@ -86,7 +86,8 @@ Zato je redosled: prvo 16+ i prijatelji, bez plaćanja, pa odluka o ostalima kad
 3. [x] Ostaci Snow Dig igre (`ServerScriptService.Server`, `StarterPlayerScripts.Client`, `ServerStorage.UnitTest`) su obrisani iz mesta 26.12.2026.
 4. [ ] Podešavanja iz tabele iznad.
 5. [x] Ctrl+S u Studiju, pa File > Publish to Roblox (verzija 100). Tako i posle svake izmene.
-6. [ ] Creator Hub: naziv, opis, ikonica, slike, snimak.
+6. [x] Creator Hub: naziv, opis, ikonica i šest slika (26.12.2026). Prva slika je greškom poslata dvaput, duplikat je poslednji u listi. Slike za početnu stranu (Home Page) nisu posebno poslate: Roblox tamo pokazuje prvu.
+   - [ ] Snimak: šalje ga vlasnik (Videos), jer ima više od 10 MB.
 7. [ ] Upitnik o sadržaju (ispod).
 8. [ ] Prvo pusti samo prijateljima. Odigrajte nekoliko borbi, pogledajte da li se poeni čuvaju i da li se roboti vide, pa tek onda otvori za sve.
 9. [ ] Po želji: u Creator Hub-u prijavi `MechScore` kao Leaderboard, pa se poeni vide i u listi igrača.
